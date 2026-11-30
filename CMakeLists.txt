@@ -14,6 +14,13 @@ add_subdirectory(proto)
 # find Protobuf and gRPC libraries
 find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
+find_package(Snappy CONFIG REQUIRED)
+if(TARGET Snappy::snappy AND NOT TARGET Snappy::snappy-static)
+# Arrow 20's static config expects Snappy::snappy-static, while vcpkg exports Snappy::snappy.
+add_library(Snappy::snappy-static INTERFACE IMPORTED)
+set_target_properties(Snappy::snappy-static
+PROPERTIES INTERFACE_LINK_LIBRARIES Snappy::snappy)
+endif()
 find_package(Arrow REQUIRED)
 
 project(${TARGET_NAME})
