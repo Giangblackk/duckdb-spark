@@ -14,6 +14,13 @@ add_subdirectory(proto)
 # find Protobuf and gRPC libraries
 find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
+find_package(Snappy CONFIG REQUIRED)
+if(TARGET Snappy::snappy AND NOT TARGET Snappy::snappy-static)
+# Arrow 20's static config expects Snappy::snappy-static, while vcpkg exports Snappy::snappy.
+add_library(Snappy::snappy-static INTERFACE IMPORTED)
+set_target_properties(Snappy::snappy-static
+PROPERTIES INTERFACE_LINK_LIBRARIES Snappy::snappy)
+endif()
 find_package(Arrow REQUIRED)
 
 project(${TARGET_NAME})
@@ -22,31 +29,56 @@ include_directories(src/include/storage)
 
 set(EXTENSION_SOURCES
     src/spark_extension.cpp
-    src/grpc_client.cpp
     src/spark_client.cpp
-    src/spark_attach.cpp
     src/spark_storage.cpp
     src/spark_utils.cpp
-    src/spark_list_catalogs.cpp
-    src/spark_list_databases.cpp
-    src/spark_list_tables.cpp
-    src/spark_set_current_catalog.cpp
+    src/spark_execute_query.cpp
+    src/spark_execute_command.cpp
+    src/spark_scan_table.cpp
+    src/spark_arrow_reader.cpp
     src/storage/spark_catalog.cpp
-    src/storage/spark_transaction.cpp)
+    src/storage/spark_transaction.cpp
+    src/storage/spark_catalog_set.cpp
+    src/storage/spark_schema_entry.cpp
+    src/storage/spark_schema_set.cpp
+    src/storage/spark_table_set.cpp
+    src/storage/spark_table_entry.cpp
+    src/storage/spark_insert.cpp
+    src/spark_expressions.cpp
+    src/spark_optimizer.cpp)
 
 build_static_extension(${TARGET_NAME} ${EXTENSION_SOURCES})
 build_loadable_extension(${TARGET_NAME} " " ${EXTENSION_SOURCES})
 
 # Link OpenSSL in both the static library as the loadable extension
-target_link_libraries(
-  ${EXTENSION_NAME}
-  gRPC::gpr
-  gRPC::grpc
-  gRPC::grpc++
-  gRPC::grpc++_alts
-  protobuf::libprotobuf
-  "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
-  spark_proto)
+
+function(link_libraries_to_extension target_name)
+  target_link_libraries(${target_name}
+    gRPC::gpr gRPC::grpc gRPC::grpc++ gRPC::grpc++_alts
+    protobuf::libprotobuf
+    "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
+    spark_proto)
+
+    get_target_property(target_type ${target_name} TYPE)
+    if(target_type STREQUAL "STATIC_LIBRARY")
+        get_target_property(interface_link_libraries ${target_name}
+                            INTERFACE_LINK_LIBRARIES)
+        if(interface_link_libraries STREQUAL
+           "interface_link_libraries-NOTFOUND")
+            set(interface_link_libraries "")
+        endif()
+        foreach(link_dep IN LISTS extension_link_deps)
+            list(REMOVE_ITEM interface_link_libraries "${link_dep}")
+            list(APPEND interface_link_libraries "$<LINK_ONLY:${link_dep}>")
+        endforeach()
+        set_property(
+            TARGET ${target_name} PROPERTY INTERFACE_LINK_LIBRARIES
+                                           "${interface_link_libraries}")
+    endif()
+endfunction()
+
+link_libraries_to_extension(${EXTENSION_NAME})
+link_libraries_to_extension(${LOADABLE_EXTENSION_NAME})
 
 install(
   TARGETS ${EXTENSION_NAME}
