@@ -8,6 +8,7 @@
 #include "duckdb/common/types/uuid.hpp"
 #include "duckdb/common/vector.hpp"
 #include "duckdb/function/table/arrow.hpp"
+#include "duckdb/main/client_context.hpp"
 #include "duckdb/main/config.hpp"
 #include "duckdb/parser/parsed_data/create_schema_info.hpp"
 #include "spark/connect/expressions.pb.h"
@@ -28,7 +29,6 @@ SparkConfig::SparkConfig(const std::string &host, int port) : host(host), port(p
 }
 
 SparkConfig SparkConfig::FromURI(const std::string &url) {
-
 	// split base path and query
 	size_t query_pos = url.find('?');
 	std::string base = (query_pos == std::string::npos) ? url : url.substr(0, query_pos);
@@ -62,11 +62,11 @@ std::string generate_uuid() {
 	return UUID::ToString(UUID::GenerateRandomUUID());
 }
 
-duckdb::unique_ptr<duckdb::ArrowType> GetArrowType(duckdb::DBConfig &config, ArrowSchema &schema_item) {
-	auto arrow_type = ArrowType::GetArrowLogicalType(config, schema_item);
+duckdb::unique_ptr<duckdb::ArrowType> GetArrowType(ClientContext &context, ArrowSchema &schema_item) {
+	auto arrow_type = ArrowType::GetArrowLogicalType(context, schema_item);
 
 	if (schema_item.dictionary) {
-		auto dictionary_type = ArrowType::GetArrowLogicalType(config, *schema_item.dictionary);
+		auto dictionary_type = ArrowType::GetArrowLogicalType(context, *schema_item.dictionary);
 		arrow_type->SetDictionary(std::move(dictionary_type));
 	}
 	return arrow_type;
@@ -74,9 +74,6 @@ duckdb::unique_ptr<duckdb::ArrowType> GetArrowType(duckdb::DBConfig &config, Arr
 
 void WriteRecordBatchToDataChunk(ClientContext &context, const std::shared_ptr<arrow::RecordBatch> &batch,
                                  DataChunk &output) {
-	// Get DBConfig
-	auto &config = DBConfig::GetConfig(context);
-
 	// Extract schema from next batch
 	ArrowSchemaWrapper schema_root;
 	auto schema_export_status = arrow::ExportSchema(*batch->schema(), &schema_root.arrow_schema);
@@ -90,7 +87,7 @@ void WriteRecordBatchToDataChunk(ClientContext &context, const std::shared_ptr<a
 	for (auto col_index = 0; col_index < schema_root.arrow_schema.n_children; col_index++) {
 		auto &schema_item = *schema_root.arrow_schema.children[col_index];
 
-		auto arrow_type = GetArrowType(config, schema_item);
+		auto arrow_type = GetArrowType(context, schema_item);
 
 		arrow_table.AddColumn(col_index, std::move(arrow_type), schema_item.name);
 	}
@@ -110,7 +107,7 @@ void WriteRecordBatchToDataChunk(ClientContext &context, const std::shared_ptr<a
 	ArrowScanLocalState fake_local_state(std::move(current_chunk), context);
 
 	// Write data to output DataChunk
-	ArrowTableFunction::ArrowToDuckDB(fake_local_state, arrow_table.GetColumns(), output, 0, true);
+	ArrowTableFunction::ArrowToDuckDB(fake_local_state, arrow_table.GetColumns(), output, true);
 
 	// Verify output
 	output.Verify();
@@ -344,7 +341,6 @@ std::shared_ptr<arrow::DataType> ConvertSparkToArrowType(const ::spark::connect:
 
 	::spark::connect::Expression_SortOrder_NullOrdering null_ordering;
 	switch (null_order_type) {
-
 	case OrderByNullType::INVALID:
 		throw SyntaxException("INVALID OrderByNullType is not allowed");
 		break;

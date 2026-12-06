@@ -5,10 +5,10 @@
 #include "duckdb/common/types/data_chunk.hpp"
 #include "duckdb/common/vector.hpp"
 #include "duckdb/function/table/arrow/arrow_duck_schema.hpp"
+#include "duckdb/main/client_context.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "duckdb/planner/bound_result_modifier.hpp"
 #include "spark/connect/expressions.pb.h"
-#include "spark/connect/relations.pb.h"
 #include "spark/connect/types.pb.h"
 
 #include <arrow/record_batch.h>
@@ -36,7 +36,7 @@ struct ColumnInfo {
 
 std::string generate_uuid();
 
-duckdb::unique_ptr<duckdb::ArrowType> GetArrowType(duckdb::DBConfig &config, ArrowSchema &schema_item);
+duckdb::unique_ptr<duckdb::ArrowType> GetArrowType(ClientContext &context, ArrowSchema &schema_item);
 
 struct ArrowTableSchema {
 public:
