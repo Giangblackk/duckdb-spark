@@ -13,7 +13,6 @@ class SparkSchemaEntry;
 class SparkTransaction;
 
 class SparkCatalogSet {
-
 public:
 	explicit SparkCatalogSet(Catalog &catalog);
 	virtual ~SparkCatalogSet() = default;

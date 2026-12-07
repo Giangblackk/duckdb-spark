@@ -50,14 +50,23 @@ set(EXTENSION_SOURCES
 build_static_extension(${TARGET_NAME} ${EXTENSION_SOURCES})
 build_loadable_extension(${TARGET_NAME} " " ${EXTENSION_SOURCES})
 
-# Link OpenSSL in both the static library as the loadable extension
+# The static DuckDB extension is consumed by DuckDB helper tools such as
+# `plan_serializer`, which are built as C++11 in DuckDB v1.5.x. The Spark
+# dependency graph requires C++17, so we link these dependencies normally for
+# building the extension itself, then rewrite the static extension interface so
+# downstream consumers only inherit link requirements, not compile features.
 
 function(link_libraries_to_extension target_name)
-  target_link_libraries(${target_name}
-    gRPC::gpr gRPC::grpc gRPC::grpc++ gRPC::grpc++_alts
-    protobuf::libprotobuf
-    "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
-    spark_proto)
+    set(extension_link_deps
+        gRPC::gpr
+        gRPC::grpc
+        gRPC::grpc++
+        gRPC::grpc++_alts
+        protobuf::libprotobuf
+        "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
+        spark_proto
+    )
+    target_link_libraries(${target_name} ${extension_link_deps})
 
     get_target_property(target_type ${target_name} TYPE)
     if(target_type STREQUAL "STATIC_LIBRARY")

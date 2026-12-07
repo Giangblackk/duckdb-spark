@@ -38,8 +38,7 @@ TableFunction SparkTableEntry::GetScanFunction(ClientContext &context, unique_pt
 	if (!status.ok()) {
 		throw BinderException("Arrow schema export failed: " + status.ToString());
 	}
-	ArrowTableFunction::PopulateArrowTableSchema(duckdb::DBConfig::GetConfig(context), result->arrow_table,
-	                                             result->schema_root.arrow_schema);
+	ArrowTableFunction::PopulateArrowTableSchema(context, result->arrow_table, result->schema_root.arrow_schema);
 	result->names = result->arrow_table.GetNames();
 	result->all_types = result->arrow_table.GetTypes();
 	bind_data = std::move(result);

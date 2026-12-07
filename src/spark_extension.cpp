@@ -1,6 +1,7 @@
 #include "duckdb/common/helper.hpp"
 #include "duckdb/main/config.hpp"
 #include "duckdb/optimizer/optimizer_extension.hpp"
+#include "duckdb/storage/storage_extension.hpp"
 #include "spark_execute_command.hpp"
 #include "spark_execute_query.hpp"
 #include "spark_optimizer.hpp"
@@ -29,14 +30,14 @@ static void LoadInternal(ExtensionLoader &loader) {
 	loader.RegisterFunction(spark_command_function);
 
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
-	config.storage_extensions["spark"] = make_uniq<spark::SparkStorageExtension>();
+	StorageExtension::Register(config, "spark", make_shared_ptr<spark::SparkStorageExtension>());
 
 	OptimizerExtension optimizer_extension;
 
 	optimizer_extension.pre_optimize_function = PreOptimizeSparkPlan;
 	optimizer_extension.optimize_function = OptimizeSparkPlan;
 
-	config.optimizer_extensions.push_back(std::move(optimizer_extension));
+	OptimizerExtension::Register(config, std::move(optimizer_extension));
 }
 
 void SparkExtension::Load(ExtensionLoader &loader) {

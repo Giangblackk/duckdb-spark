@@ -106,7 +106,8 @@ unique_ptr<LocalSinkState> SparkInsert::GetLocalSinkState(ExecutionContext &cont
 	return state;
 }
 
-SourceResultType SparkInsert::GetData(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &input) const {
+SourceResultType SparkInsert::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
+                                              OperatorSourceInput &input) const {
 	auto &gstate = sink_state->Cast<SparkInsertGlobalState>();
 	chunk.SetCapacity(1);
 	chunk.SetValue(0, 0, Value::BIGINT(NumericCast<int64_t>(gstate.changed_count)));

@@ -48,7 +48,7 @@ void SparkScanTableFunction::SparkScanTableExecute(ClientContext &context, Table
 	if (output_size > 0) {
 		bool arrow_scan_is_projected =
 		    !local_state.column_ids.empty() && local_state.column_ids.size() < bind_data.names.size();
-		ArrowTableFunction::ArrowToDuckDB(local_state, bind_data.arrow_table.GetColumns(), output, 0,
+		ArrowTableFunction::ArrowToDuckDB(local_state, bind_data.arrow_table.GetColumns(), output,
 		                                  arrow_scan_is_projected, COLUMN_IDENTIFIER_ROW_ID);
 	}
 	output.Verify();
@@ -182,8 +182,7 @@ unique_ptr<FunctionData> SparkScanTableFunction::SparkScanTableBind(ClientContex
 	if (!status.ok()) {
 		throw BinderException("Arrow schema export failed: " + status.ToString());
 	}
-	ArrowTableFunction::PopulateArrowTableSchema(duckdb::DBConfig::GetConfig(context), bind_data->arrow_table,
-	                                             bind_data->schema_root.arrow_schema);
+	ArrowTableFunction::PopulateArrowTableSchema(context, bind_data->arrow_table, bind_data->schema_root.arrow_schema);
 
 	// Initialize the names and return types from analyze plan
 	names = bind_data->arrow_table.GetNames();
