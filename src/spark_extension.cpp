@@ -15,7 +15,7 @@
 #include <grpc/grpc.h>
 #include <grpcpp/grpcpp.h>
 
-#define SPARK_EXTENSION_VERSION "0.0.1"
+#define SPARK_EXTENSION_VERSION "0.1.0"
 
 namespace duckdb {
 
@@ -32,12 +32,11 @@ static void LoadInternal(ExtensionLoader &loader) {
 	auto &config = DBConfig::GetConfig(loader.GetDatabaseInstance());
 	StorageExtension::Register(config, "spark", make_shared_ptr<spark::SparkStorageExtension>());
 
-	OptimizerExtension optimizer_extension;
-
-	optimizer_extension.pre_optimize_function = PreOptimizeSparkPlan;
-	optimizer_extension.optimize_function = OptimizeSparkPlan;
-
-	OptimizerExtension::Register(config, std::move(optimizer_extension));
+	// Register Spark optimizer extension, which rewrites supported pushdown to spark queries
+	OptimizerExtension spark_optimizer;
+	spark_optimizer.pre_optimize_function = spark::SparkOptimizer::PreOptimize;
+	spark_optimizer.optimize_function = spark::SparkOptimizer::Optimize;
+	OptimizerExtension::Register(config, std::move(spark_optimizer));
 }
 
 void SparkExtension::Load(ExtensionLoader &loader) {

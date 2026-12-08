@@ -1,7 +1,6 @@
 #pragma once
 
 #include "duckdb/common/arrow/arrow_wrapper.hpp"
-#include "duckdb/common/shared_ptr.hpp"
 #include "duckdb/function/table/arrow.hpp"
 #include "spark/connect/base.pb.h"
 #include "spark_client.hpp"
@@ -16,27 +15,21 @@ namespace duckdb {
 namespace spark {
 
 //  Spark Stream Factory – provides ArrowArrayStreams from Spark Read Streams
-class SparkStreamFactory {
+class SparkStreamFactory : public ArrowScanFactory {
 public:
 	explicit SparkStreamFactory(shared_ptr<SparkGRPCClient> spark_client, ::spark::connect::Plan &plan)
 	    : spark_client(std::move(spark_client)), plan(plan) {
 	}
 
-	//! DuckDB calls this via the function pointer in the bind object
-	static unique_ptr<ArrowArrayStreamWrapper> Produce(uintptr_t factory_ptr, ArrowStreamParameters & /*params*/);
+	//! DuckDB calls this to produce an ArrowArrayStream
+	unique_ptr<ArrowArrayStreamWrapper> ProduceStream(ArrowStreamParameters & /*params*/) override;
 
 	//! Called once in the bind step to get the schema
-	static void GetSchema(ArrowArrayStream *factory_ptr, ArrowSchema &schema);
+	void GetSchema(ArrowSchema &schema) override;
 
 private:
 	shared_ptr<SparkGRPCClient> spark_client;
 	::spark::connect::Plan plan;
-};
-
-struct FactoryDependency final : public DependencyItem {
-	explicit FactoryDependency(shared_ptr<SparkStreamFactory> ptr) : DependencyItem(), factory(std::move(ptr)) {
-	}
-	shared_ptr<SparkStreamFactory> factory;
 };
 
 class IteratorBatchReader : public arrow::RecordBatchReader {

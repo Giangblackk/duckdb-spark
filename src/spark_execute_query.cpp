@@ -2,6 +2,7 @@
 
 #include "duckdb/common/exception/binder_exception.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/identifier.hpp"
 #include "duckdb/common/types.hpp"
 #include "duckdb/common/types/data_chunk.hpp"
 #include "duckdb/common/unique_ptr.hpp"
@@ -40,7 +41,7 @@ void SparkExecuteQueryFunction::SparkExecuteQueryFunc(ClientContext &context, Ta
 
 	auto output_size = MinValue<idx_t>(STANDARD_VECTOR_SIZE, NumericCast<idx_t>(local_state.chunk->arrow_array.length) -
 	                                                             local_state.chunk_offset);
-	output.SetCardinality(output_size);
+	output.SetChildCardinality(output_size);
 	if (output_size > 0) {
 		bool arrow_scan_is_projected =
 		    !local_state.column_ids.empty() && local_state.column_ids.size() < bind_data.names.size();
@@ -81,29 +82,13 @@ SparkExecuteQueryFunction::SparkExecuteQueryInitLocal(ExecutionContext &context,
 	return std::move(lstate);
 }
 
-unique_ptr<ArrowArrayStreamWrapper> SparkExecuteQueryProduceArrowScan(const ArrowScanFunctionData &function,
-                                                                      const vector<column_t> &column_ids,
-                                                                      TableFilterSet *filters) {
-	ArrowStreamParameters parameters;
-	return function.scanner_producer(function.stream_factory_ptr, parameters);
-}
-
 unique_ptr<GlobalTableFunctionState>
 SparkExecuteQueryFunction::SparkExecuteQueryInitGlobal(ClientContext &context, TableFunctionInitInput &input) {
 	auto &bind_data = input.bind_data->CastNoConst<SparkExecuteQueryBindData>();
-	auto spark_client = bind_data.spark_client;
 
 	auto gstate = make_uniq<SparkExecuteQueryGlobalState>();
-	auto factory = make_shared_ptr<SparkStreamFactory>(bind_data.spark_client, bind_data.execute_query_plan);
-	auto factory_dependency = bind_data.GetFactoryDependency();
-	if (!factory_dependency) {
-		throw InternalException("Factory dependency not initialized");
-	}
 
-	factory_dependency->factory = factory;
-	bind_data.stream_factory_ptr = reinterpret_cast<uintptr_t>(factory.get());
-
-	gstate->stream = SparkExecuteQueryProduceArrowScan(bind_data, input.column_ids, input.filters.get());
+	bind_data.factory = make_shared_ptr<SparkStreamFactory>(bind_data.spark_client, bind_data.execute_query_plan);
 
 	return std::move(gstate);
 }
@@ -111,13 +96,13 @@ SparkExecuteQueryFunction::SparkExecuteQueryInitGlobal(ClientContext &context, T
 unique_ptr<FunctionData> SparkExecuteQueryFunction::SparkExecuteQueryBind(ClientContext &context,
                                                                           TableFunctionBindInput &input,
                                                                           vector<LogicalType> &return_types,
-                                                                          vector<string> &names) {
+                                                                          vector<Identifier> &names) {
 	// Get parameters
 	auto catalog_name = input.inputs[0].GetValue<string>();
 	auto sql_query = input.inputs[1].GetValue<string>();
 
 	auto &database_manager = DatabaseManager::Get(context);
-	auto database = database_manager.GetDatabase(context, catalog_name);
+	auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
 
 	if (database) {
 		auto &catalog = database->GetCatalog();
@@ -130,7 +115,7 @@ unique_ptr<FunctionData> SparkExecuteQueryFunction::SparkExecuteQueryBind(Client
 		unique_ptr<SparkExecuteQueryBindData> bind_data = make_uniq<SparkExecuteQueryBindData>(sparkClient, sql_query);
 
 		// parsing sql_query to validate it's valid query for execution
-		Parser parser;
+		auto parser = Parser::GetBuiltinParser();
 		parser.ParseQuery(sql_query);
 		if (parser.statements.size() == 0) {
 			throw BinderException("There is no statement in the input SQL query");
@@ -149,7 +134,7 @@ unique_ptr<FunctionData> SparkExecuteQueryFunction::SparkExecuteQueryBind(Client
 			break;
 		}
 
-		// get arrow schema from analyzing plan, export and populate shema to attributes
+		// get arrow schema from analyzing plan, export and populate schema to attributes
 		auto arrow_shema = bind_data->spark_client->AnalyzePlanToArrowSchema(bind_data->execute_query_plan);
 
 		// avoid edge case of empty output schema
@@ -168,10 +153,13 @@ unique_ptr<FunctionData> SparkExecuteQueryFunction::SparkExecuteQueryBind(Client
 		                                             bind_data->schema_root.arrow_schema);
 
 		// Initialize the names and return types from analyze plan
-		names = bind_data->arrow_table.GetNames();
+		names.clear();
+		for (const auto &n : bind_data->arrow_table.GetNames()) {
+			names.emplace_back(n);
+		}
 		return_types = bind_data->arrow_table.GetTypes();
 
-		bind_data->names = names;
+		bind_data->names = bind_data->arrow_table.GetNames();
 		bind_data->all_types = return_types;
 
 		return std::move(bind_data);

@@ -1,9 +1,10 @@
 #include "spark_execute_command.hpp"
 
+#include "duckdb/common/identifier.hpp"
 #include "duckdb/main/attached_database.hpp"
 #include "spark_catalog.hpp"
 #include "spark_client.hpp"
-
+#include "duckdb/main/database_manager.hpp"
 #include <arrow/array/array_binary.h>
 namespace duckdb {
 namespace spark {
@@ -41,17 +42,17 @@ static void SparkExecuteCommandFunc(ClientContext &context, TableFunctionInput &
 
 	auto [status, sql_cmd_relation] = spark_client->GetSQLCommandResultRelation(bind_data.execute_command_plan);
 
-	output.SetCardinality(1);
+	output.SetChildCardinality(1);
 
 	if (!status.ok()) {
 		// status = FAILED
-		FlatVector::GetData<string_t>(output.data[0])[0] = StringVector::AddString(output.data[0], "FAILED");
+		FlatVector::GetDataMutable<string_t>(output.data[0])[0] = StringVector::AddString(output.data[0], "FAILED");
 		// message = error message
-		FlatVector::GetData<string_t>(output.data[1])[0] =
+		FlatVector::GetDataMutable<string_t>(output.data[1])[0] =
 		    StringVector::AddString(output.data[1], status.error_message());
 	} else {
 		// status = SUCCEED
-		FlatVector::GetData<string_t>(output.data[0])[0] = StringVector::AddString(output.data[0], "SUCCEED");
+		FlatVector::GetDataMutable<string_t>(output.data[0])[0] = StringVector::AddString(output.data[0], "SUCCEED");
 		// collect relation output of sql command
 		if (!sql_cmd_relation) {
 			// message = NULL
@@ -60,7 +61,7 @@ static void SparkExecuteCommandFunc(ClientContext &context, TableFunctionInput &
 		auto sql_cmd_string_relation = spark_client->ShowString(*sql_cmd_relation);
 		auto sql_cmd_string_plan = spark_client->PlanFromRelation(sql_cmd_string_relation);
 		auto batches = spark_client->GetRecordBatches(sql_cmd_string_plan);
-		auto first_batch = batches[0];
+		const auto &first_batch = batches[0];
 		auto first_col = first_batch->column(0);
 		auto first_array = std::static_pointer_cast<arrow::StringArray>(first_col);
 		if (first_array->IsNull(0)) {
@@ -69,7 +70,7 @@ static void SparkExecuteCommandFunc(ClientContext &context, TableFunctionInput &
 		} else {
 			auto value = first_array->GetString(0);
 			// message = relation.show()
-			FlatVector::GetData<string_t>(output.data[1])[0] = StringVector::AddString(output.data[1], value);
+			FlatVector::GetDataMutable<string_t>(output.data[1])[0] = StringVector::AddString(output.data[1], value);
 		}
 	}
 	global_state.done = true;
@@ -85,13 +86,13 @@ static unique_ptr<GlobalTableFunctionState> SparkExecuteCommandInitGlobalState(C
 }
 
 static unique_ptr<FunctionData> SparkExecuteCommandBind(ClientContext &context, TableFunctionBindInput &input,
-                                                        vector<LogicalType> &return_types, vector<string> &names) {
+                                                        vector<LogicalType> &return_types, vector<Identifier> &names) {
 	// Get parameters
 	auto catalog_name = input.inputs[0].GetValue<string>();
 	auto sql_command = input.inputs[1].GetValue<string>();
 
 	auto &database_manager = DatabaseManager::Get(context);
-	auto database = database_manager.GetDatabase(context, catalog_name);
+	auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
 
 	if (database) {
 		auto &catalog = database->GetCatalog();

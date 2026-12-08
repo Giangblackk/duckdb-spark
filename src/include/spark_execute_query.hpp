@@ -12,7 +12,7 @@ public:
 
 private:
 	static unique_ptr<FunctionData> SparkExecuteQueryBind(ClientContext &context, TableFunctionBindInput &input,
-	                                                      vector<LogicalType> &return_types, vector<string> &names);
+	                                                      vector<LogicalType> &return_types, vector<Identifier> &names);
 	static unique_ptr<GlobalTableFunctionState> SparkExecuteQueryInitGlobal(ClientContext &context,
 	                                                                        TableFunctionInitInput &input);
 	static unique_ptr<LocalTableFunctionState> SparkExecuteQueryInitLocal(ExecutionContext &context,
@@ -24,13 +24,8 @@ private:
 struct SparkExecuteQueryBindData : public ArrowScanFunctionData {
 	// default constructor
 	explicit SparkExecuteQueryBindData(shared_ptr<SparkGRPCClient> &spark_client, const string &sql_query)
-	    : ArrowScanFunctionData(&SparkStreamFactory::Produce, 0, make_shared_ptr<FactoryDependency>(nullptr)),
-	      spark_client(spark_client), sql_query(sql_query) {
+	    : ArrowScanFunctionData(nullptr), spark_client(spark_client), sql_query(sql_query) {
 		execute_query_plan = spark_client->PlanExecuteSQLQuery(sql_query);
-	}
-
-	shared_ptr<FactoryDependency> GetFactoryDependency() {
-		return dependency ? shared_ptr_cast<DependencyItem, FactoryDependency>(dependency) : nullptr;
 	}
 
 	SparkExecuteQueryBindData(const SparkExecuteQueryBindData &) = delete;

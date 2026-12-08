@@ -61,7 +61,7 @@ static pair<vector<string>, vector<LogicalType>> GetInsertColumns(const SparkIns
 	auto &columns = entry.GetColumns();
 	for (auto &col : columns.Logical()) {
 		column_types.push_back(col.GetType());
-		column_names.push_back(col.GetName());
+		column_names.push_back(col.GetName().GetIdentifierName());
 	}
 	return make_pair(column_names, column_types);
 }
@@ -109,8 +109,8 @@ unique_ptr<LocalSinkState> SparkInsert::GetLocalSinkState(ExecutionContext &cont
 SourceResultType SparkInsert::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                               OperatorSourceInput &input) const {
 	auto &gstate = sink_state->Cast<SparkInsertGlobalState>();
-	chunk.SetCapacity(1);
-	chunk.SetValue(0, 0, Value::BIGINT(NumericCast<int64_t>(gstate.changed_count)));
+	chunk.SetChildCardinality(1);
+	chunk.data[0].SetValue(0, Value::BIGINT(NumericCast<int64_t>(gstate.changed_count)));
 	return SourceResultType::FINISHED;
 }
 
@@ -153,8 +153,8 @@ SinkFinalizeType SparkInsert::Finalize(Pipeline &pipeline, Event &event, ClientC
 
 	// build Spark Connect Plan
 	auto plan = spark_client->PlanWriteOperationV2(
-	    schema->name, gstate.table.name, ::spark::connect::WriteOperationV2::Mode::WriteOperationV2_Mode_MODE_APPEND,
-	    data, data_size);
+	    schema->GetSchemaName(), gstate.table.name.GetIdentifierName(),
+	    ::spark::connect::WriteOperationV2::Mode::WriteOperationV2_Mode_MODE_APPEND, data, data_size);
 
 	auto status = spark_client->GetStatus(plan);
 	if (!status.ok()) {
@@ -171,7 +171,8 @@ string SparkInsert::GetName() const {
 
 InsertionOrderPreservingMap<string> SparkInsert::ParamsToString() const {
 	InsertionOrderPreservingMap<string> result;
-	result["Table Name"] = !info ? insert_table->name : info->Base().table;
+	result["Table Name"] =
+	    !info ? insert_table->name.GetIdentifierName() : info->Base().GetTableName().GetIdentifierName();
 	return result;
 }
 

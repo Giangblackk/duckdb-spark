@@ -8,6 +8,7 @@
 #include "duckdb/main/attached_database.hpp"
 #include "duckdb/parser/parsed_data/create_schema_info.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
+#include "duckdb/parser/qualified_name.hpp"
 #include "duckdb/storage/database_size.hpp"
 #include "spark_client.hpp"
 #include "spark_options.hpp"
@@ -44,12 +45,13 @@ optional_ptr<CatalogEntry> SparkCatalog::CreateSchema(CatalogTransaction transac
 	} else if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 		throw NotImplementedException("REPLACE ON CONFLICT in CreateSchema is not supported by Spark");
 	}
-	EntryLookupInfo lookup_info(CatalogType::SCHEMA_ENTRY, info.schema);
+	EntryLookupInfo lookup_info(CatalogType::SCHEMA_ENTRY, QualifiedName(info.SchemaName()));
 	auto existing_entry = LookupSchema(transaction, lookup_info, OnEntryNotFound::RETURN_NULL);
 	if (existing_entry) {
 		if (info.on_conflict == OnCreateConflict::ERROR_ON_CONFLICT) {
 			// CREATE SCHEMA: if the schema already exists, throw error
-			throw CatalogException("schema `%s.%s` already existed.", info.catalog, info.schema);
+			throw CatalogException("schema `%s.%s` already existed.", info.SchemaCatalog().GetIdentifierName(),
+			                       info.SchemaName().GetIdentifierName());
 		} else if (info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			// CREATE SCHEMA IF NOT EXISTS: if the schema already exists, simply return the existing entry
 			return existing_entry->Cast<CatalogEntry>();
@@ -57,8 +59,8 @@ optional_ptr<CatalogEntry> SparkCatalog::CreateSchema(CatalogTransaction transac
 			// CREATE OR REPLACE TABLE: if the schema already exists, drop schema first.
 			// The drop will fail if the schema exists and is NOT EMPTY.
 			DropInfo drop_info;
-			drop_info.catalog = info.catalog;
-			drop_info.name = info.schema;
+			drop_info.SetCatalog(info.SchemaCatalog());
+			drop_info.SetName(info.SchemaName());
 			drop_info.type = CatalogType::SCHEMA_ENTRY;
 			drop_info.if_not_found = OnEntryNotFound::RETURN_NULL;
 			DropSchema(transaction.GetContext(), drop_info);

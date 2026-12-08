@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.20...3.29)
 
 # set cmake standard to 17 due to protobuf
 set(CMAKE_CXX_STANDARD 17)
