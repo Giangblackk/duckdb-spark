@@ -19,6 +19,10 @@
 #include <arrow/type_fwd.h>
 
 namespace duckdb {
+// create declaration for function `ProduceArrowScan` defined in `duckdb/function/table/arrow.cpp` so it can be
+// referenced later.
+unique_ptr<ArrowArrayStreamWrapper> ProduceArrowScan(const ArrowScanFunctionData &function,
+                                                     const vector<column_t> &column_ids, TableFilterSet *filters);
 namespace spark {
 
 void SparkExecuteQueryFunction::SparkExecuteQueryFunc(ClientContext &context, TableFunctionInput &data_p,
@@ -75,6 +79,7 @@ SparkExecuteQueryFunction::SparkExecuteQueryInitLocal(ExecutionContext &context,
 		auto &asgs = global_state_p->Cast<ArrowScanGlobalState>();
 		lstate->all_columns.Initialize(client_context, asgs.scanned_types);
 	}
+	gstate.stream = ::duckdb::ProduceArrowScan(bind_data, input.column_ids, input.filters.get());
 	if (!ArrowTableFunction::ArrowScanParallelStateNext(client_context, input.bind_data.get(), *lstate, gstate)) {
 		return nullptr;
 	}
