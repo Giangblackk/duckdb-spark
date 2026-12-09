@@ -2,6 +2,7 @@
 
 #include "duckdb/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "duckdb/function/table_function.hpp"
+#include "duckdb/parser/column_list.hpp"
 #include "duckdb/storage/table_storage_info.hpp"
 #include "spark_catalog.hpp"
 #include "spark_scan_table.hpp"
@@ -9,7 +10,7 @@
 namespace duckdb {
 namespace spark {
 SparkTableEntry::SparkTableEntry(Catalog &catalog, SchemaCatalogEntry &schema, CreateTableInfo &info)
-    : TableCatalogEntry(catalog, schema, info), catalog_(catalog) {
+    : TableCatalogEntry(catalog, schema, info), columns(info.columns.Copy()) {
 	this->internal = false;
 }
 

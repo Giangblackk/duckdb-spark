@@ -24,13 +24,9 @@ public:
 	const ColumnList &GetColumns() const override {
 		return columns;
 	}
-	Catalog &GetCatalog() const {
-		return catalog_;
-	}
 
 private:
 	ColumnList columns;
-	Catalog &catalog_;
 };
 } // namespace spark
 } // namespace duckdb
