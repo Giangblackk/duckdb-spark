@@ -137,11 +137,11 @@ static void OptimizeTopNPushDown(unique_ptr<LogicalOperator> &op) {
 	}
 }
 
-void spark::SparkOptimizer::PreOptimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void SparkOptimizer::PreOptimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
 	OptimizeLimitPushdown(plan);
 }
 
-void spark::SparkOptimizer::Optimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void SparkOptimizer::Optimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
 	OptimizeTopNPushDown(plan);
 }
 
