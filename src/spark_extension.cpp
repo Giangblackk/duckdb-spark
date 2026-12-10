@@ -14,7 +14,7 @@
 #include <grpc/grpc.h>
 #include <grpcpp/grpcpp.h>
 
-#define SPARK_EXTENSION_VERSION "0.1.0"
+#define SPARK_EXTENSION_VERSION "0.1.1"
 
 namespace duckdb {
 
