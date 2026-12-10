@@ -101,7 +101,7 @@ void WriteRecordBatchToDataChunk(ClientContext &context, const std::shared_ptr<a
 	}
 
 	// Set Cardinality before write to DataChunk
-	output.SetCardinality(current_chunk->arrow_array.length);
+	output.SetChildCardinality(current_chunk->arrow_array.length);
 
 	// ArrowScanLocalState for converting
 	ArrowScanLocalState fake_local_state(std::move(current_chunk), context);
@@ -167,7 +167,7 @@ LogicalType ConvertSparkToDuckDBType(const ::spark::connect::DataType &dtype) {
 		const auto &struct_dtype = dtype.struct_();
 		child_list_t<LogicalType> children;
 		for (const auto &field : struct_dtype.fields()) {
-			children.push_back({field.name(), ConvertSparkToDuckDBType(field.data_type())});
+			children.emplace_back(field.name(), ConvertSparkToDuckDBType(field.data_type()));
 		}
 		return LogicalType::STRUCT(children);
 	}
@@ -456,7 +456,7 @@ std::shared_ptr<arrow::DataType> ConvertSparkToArrowType(const ::spark::connect:
 		::spark::connect::DataType::Struct s;
 		for (size_t type_idx = 0; type_idx < child_types.size(); type_idx++) {
 			auto child = child_types[type_idx];
-			auto child_name = child.first;
+			auto child_name = child.first.GetIdentifierName();
 			auto child_type = child.second;
 			::spark::connect::DataType::StructField child_field;
 			child_field.mutable_data_type()->CopyFrom(SetSparkType(child_type));
@@ -496,7 +496,7 @@ std::string CreateSchemaInfoToSQL(const CreateSchemaInfo &info) {
 		ss << "IF NOT EXISTS ";
 	}
 
-	ss << info.schema;
+	ss << info.SchemaName();
 	return ss.str();
 }
 
@@ -508,7 +508,7 @@ std::string DropSchemaInfoToSQL(const DropInfo &info) {
 	if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 		ss << "IF EXISTS ";
 	}
-	ss << info.name;
+	ss << info.GetQualifiedName().Name().GetIdentifierName();
 
 	if (info.cascade) {
 		ss << " CASCADE";
@@ -524,7 +524,8 @@ std::string DropTableInfoToSQL(const DropInfo &info) {
 	if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 		ss << "IF EXISTS ";
 	}
-	ss << info.schema + "." + info.name;
+	ss << info.GetQualifiedName().Schema().GetIdentifierName() + "." +
+	          info.GetQualifiedName().Name().GetIdentifierName();
 
 	if (info.cascade) {
 		ss << " CASCADE";

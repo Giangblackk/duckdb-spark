@@ -52,23 +52,25 @@ optional_ptr<CatalogEntry> SparkSchemaEntry::CreateTable(CatalogTransaction tran
 		throw NotImplementedException("ALTER ON CONFLICT in CreateTable is not implemented for Spark");
 	}
 	// lookup for table info
-	EntryLookupInfo lookup_info(CatalogType::TABLE_ENTRY, base_info.table);
+	EntryLookupInfo lookup_info(CatalogType::TABLE_ENTRY, base_info.GetQualifiedName());
 	auto existing_entry = tables.GetEntry(transaction.GetContext(), lookup_info);
 
 	if (existing_entry) {
 		if (base_info.on_conflict == OnCreateConflict::ERROR_ON_CONFLICT) {
 			// CREATE TABLE: if the table already exists, throw error
-			throw CatalogException("table `%s.%s.%s` already existed.", base_info.catalog, base_info.schema,
-			                       base_info.table);
+			throw CatalogException("table `%s.%s.%s` already existed.",
+			                       base_info.GetQualifiedName().Catalog().GetIdentifierName(),
+			                       base_info.GetQualifiedName().Schema().GetIdentifierName(),
+			                       base_info.GetQualifiedName().Name().GetIdentifierName());
 		} else if (base_info.on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			// CREATE TABLE IF NOT EXISTS: if the table already exists, simply return the existing entry
 			return existing_entry;
 		} else if (base_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
 			// CREATE OR REPLACE TABLE: if the table already exists, drop table first
 			DropInfo drop_info;
-			drop_info.catalog = base_info.catalog;
-			drop_info.schema = base_info.schema;
-			drop_info.name = base_info.table;
+			drop_info.SetCatalog(base_info.GetQualifiedName().Catalog());
+			drop_info.SetSchema(base_info.GetQualifiedName().Schema());
+			drop_info.SetName(base_info.GetQualifiedName().Name());
 			drop_info.type = CatalogType::TABLE_ENTRY;
 			drop_info.cascade = false;
 			drop_info.if_not_found = OnEntryNotFound::RETURN_NULL;
@@ -104,7 +106,7 @@ optional_ptr<CatalogEntry> SparkSchemaEntry::CreateType(CatalogTransaction trans
 	return nullptr;
 };
 void SparkSchemaEntry::DropEntry(ClientContext &context, DropInfo &info) {
-	info.schema = name;
+	info.SetSchema(name);
 	GetCatalogSet(info.type).DropEntry(context, info);
 };
 

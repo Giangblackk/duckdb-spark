@@ -13,6 +13,7 @@
 #include <cstdint>
 
 namespace duckdb {
+namespace spark {
 
 // Walk the plan tree, looking for LIMIT operator directly above an spark_scan_table (with optional intermediate
 // PROJECTION nodes). When found, the constant limit and offset values are stored in the bind data and the LIMIT
@@ -33,7 +34,7 @@ static void OptimizeLimitPushdown(unique_ptr<LogicalOperator> &op) {
 		if (child_ref.get().type == LogicalOperatorType::LOGICAL_GET) {
 			auto &get_op = child_ref.get().Cast<LogicalGet>();
 
-			if (get_op.function.name == "spark_scan_table" && get_op.bind_data) {
+			if (get_op.function.GetName() == "spark_scan_table" && get_op.bind_data) {
 				// Check if we can extract constant limit and offset values.
 				int32_t limit_value = -1;
 				int32_t offset_value = 0;
@@ -109,7 +110,7 @@ static void OptimizeTopNPushDown(unique_ptr<LogicalOperator> &op) {
 		if (child_ref.get().type == LogicalOperatorType::LOGICAL_GET) {
 			auto &get_op = child_ref.get().Cast<LogicalGet>();
 
-			if (get_op.function.name == "spark_scan_table" && get_op.bind_data) {
+			if (get_op.function.GetName() == "spark_scan_table" && get_op.bind_data) {
 				// Store sorting orders, limit and offset values in the SparkScanTableBindData
 				auto &spark_bind_data = get_op.bind_data->Cast<spark::SparkScanTableBindData>();
 				spark_bind_data.limit = limit_value;
@@ -136,17 +137,12 @@ static void OptimizeTopNPushDown(unique_ptr<LogicalOperator> &op) {
 	}
 }
 
-void PreOptimizeSparkPlan(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void SparkOptimizer::PreOptimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
 	OptimizeLimitPushdown(plan);
 }
 
-void OptimizeSparkPlan(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
+void SparkOptimizer::Optimize(duckdb::OptimizerExtensionInput &input, unique_ptr<LogicalOperator> &plan) {
 	OptimizeTopNPushDown(plan);
-}
-
-namespace spark {
-spark::SparkOptimizerExtension::SparkOptimizerExtension() {
-	optimize_function = OptimizeSparkPlan;
 }
 
 } // namespace spark

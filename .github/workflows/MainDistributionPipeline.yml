@@ -17,8 +17,8 @@ jobs:
     uses: ./.github/workflows/_extension_distribution.yml
     secrets: inherit
     with:
-      duckdb_version: v1.5.6
-      ci_tools_version: v1.5.6
+      duckdb_version: v2.0.1
+      ci_tools_version: v2.0-cyanoptera
       extension_name: spark
       extra_toolchains: ;parser_tools;
       exclude_archs: "wasm_mvp;wasm_eh;wasm_threads;windows_arm64;windows_amd64_mingw;"
@@ -29,7 +29,7 @@ jobs:
     name: Code Quality Check
     uses: duckdb/extension-ci-tools/.github/workflows/_extension_code_quality.yml@v1.5.6
     with:
-      duckdb_version: v1.5.6
-      ci_tools_version: v1.5.6
+      duckdb_version: v2.0.1
+      ci_tools_version: v2.0-cyanoptera
       extension_name: spark
       format_checks: "format"

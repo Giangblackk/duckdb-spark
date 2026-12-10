@@ -21,7 +21,7 @@ protected:
 	void LoadEntries(DatabaseInstance &db) override;
 
 private: // methods
-	static std::vector<CreateSchemaInfo> ParseRecordBatches(arrow::RecordBatchVector &batches);
+	static vector<unique_ptr<CreateSchemaInfo>> ParseRecordBatches(arrow::RecordBatchVector &batches);
 
 private:
 	bool populated_entire_set = false;

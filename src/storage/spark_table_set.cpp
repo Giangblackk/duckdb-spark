@@ -3,10 +3,12 @@
 #include "duckdb.h"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/identifier.hpp"
 #include "duckdb/common/types/value.hpp"
 #include "duckdb/parser/column_definition.hpp"
 #include "duckdb/parser/constraints/not_null_constraint.hpp"
 #include "duckdb/parser/expression/constant_expression.hpp"
+#include "duckdb/parser/literal.hpp"
 #include "duckdb/parser/parsed_data/create_table_info.hpp"
 #include "duckdb/planner/parsed_data/bound_create_table_info.hpp"
 #include "spark_catalog.hpp"
@@ -42,7 +44,7 @@ optional_ptr<CatalogEntry> SparkTableSet::CreateTable(ClientContext &context, Bo
 	// extract column logical types and names
 	for (auto &col : base.columns.Logical()) {
 		column_types.push_back(col.GetType());
-		column_names.push_back(col.Name());
+		column_names.push_back(col.Name().GetIdentifierName());
 	}
 
 	// extract constraints
@@ -53,13 +55,16 @@ optional_ptr<CatalogEntry> SparkTableSet::CreateTable(ClientContext &context, Bo
 		}
 	}
 	auto table_schema = ConvertDuckDBToSparkType(column_types, column_names, not_nulls);
-	auto plan = spark_client->PlanCreateTable(base.schema, base.table, table_schema);
+	auto plan = spark_client->PlanCreateTable(base.GetQualifiedName().Schema().GetIdentifierName(),
+	                                          base.GetTableName().GetIdentifierName(), table_schema);
 
 	auto status = spark_client->GetStatus(plan);
 
 	if (!status.ok()) {
 		throw CatalogException("Fail to create Spark table `%s` in schema `%s` of catalog `%s`. Error: `%s`.",
-		                       base.table, base.schema, base.catalog, status.error_message());
+		                       base.GetTableName().GetIdentifierName(),
+		                       base.GetQualifiedName().Schema().GetIdentifierName(),
+		                       base.GetQualifiedName().Catalog().GetIdentifierName(), status.error_message());
 	}
 
 	auto table_entry = make_uniq<SparkTableEntry>(catalog, schema, base);
@@ -76,12 +81,12 @@ void SparkTableSet::AlterTable(ClientContext &context, AlterTableInfo &info) {
 void SparkTableSet::LoadEntries(DatabaseInstance &db) {
 	auto &spark_catalog = catalog.Cast<SparkCatalog>();
 	auto spark_client = spark_catalog.spark_client;
-	auto list_table_plan = spark_client->PlanListTables("*", schema.name);
+	auto list_table_plan = spark_client->PlanListTables("*", schema.GetSchemaName());
 	auto data = spark_client->GetRecordBatches(list_table_plan);
 	auto table_infos = ParseRecordBatches(data);
 
 	for (auto &table_info : table_infos) {
-		AddColumnsToTableInfo(table_info, db, table_info.table);
+		AddColumnsToTableInfo(table_info, db, table_info.GetTableName().GetIdentifierName());
 		auto schema_entry = make_uniq<SparkTableEntry>(catalog, schema, table_info);
 		CreateEntry(std::move(schema_entry));
 	}
@@ -94,8 +99,8 @@ void SparkTableSet::AddColumnsToTableInfo(CreateTableInfo &info, DatabaseInstanc
 	auto read_table_plan = spark_client->PlanReadTable(schema_name + "." + table_name);
 	auto column_info = spark_client->AnalyzePlanToColumnInfo(read_table_plan);
 	for (const auto &column : column_info) {
-		auto column_def = ColumnDefinition(column.name, column.type);
-		column_def.SetDefaultValue(make_uniq<ConstantExpression>(Value(nullptr)));
+		auto column_def = ColumnDefinition(Identifier(column.name), column.type);
+		column_def.SetDefaultValue(make_uniq<ConstantExpression>(Literal::Null()));
 		info.columns.AddColumn(std::move(column_def));
 	}
 	info.columns.Finalize();
@@ -120,7 +125,7 @@ std::vector<CreateTableInfo> SparkTableSet::ParseRecordBatches(arrow::RecordBatc
 		for (int64_t i = 0; i < batch->num_rows(); i++) {
 			CreateTableInfo table_info;
 			if (!name_array->IsNull(i)) {
-				table_info.table = name_array->GetString(i);
+				table_info.SetName(Identifier(name_array->GetString(i)));
 				if (!description_array->IsNull(i)) {
 					table_info.comment = description_array->GetString(i);
 				}

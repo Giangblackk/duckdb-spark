@@ -64,15 +64,19 @@ void SparkCatalogSet::DropEntry(ClientContext &context, DropInfo &info) {
 	if (!status.ok()) {
 		if (info.type == CatalogType::SCHEMA_ENTRY) {
 			throw CatalogException("Fail to drop Spark schema `%s` in catalog `%s`. SQL command: `%s`. Error: `%s`.",
-			                       info.schema, info.catalog, sql_string, status.error_message());
+			                       info.GetQualifiedName().Schema().GetIdentifierName(),
+			                       info.GetQualifiedName().Catalog().GetIdentifierName(), sql_string,
+			                       status.error_message());
 		} else if (info.type == CatalogType::TABLE_ENTRY) {
 			throw CatalogException(
 			    "Fail to drop Spark table `%s` in schema `%s` of catalog `%s`. SQL command: `%s`. Error: `%s`.",
-			    info.name, info.schema, info.catalog, sql_string, status.error_message());
+			    info.GetQualifiedName().Name().GetIdentifierName(),
+			    info.GetQualifiedName().Schema().GetIdentifierName(),
+			    info.GetQualifiedName().Catalog().GetIdentifierName(), sql_string, status.error_message());
 		}
 	}
 
-	EraseEntryInternal(info.name);
+	EraseEntryInternal(info.GetQualifiedName().Name().GetIdentifierName());
 }
 
 SparkInSchemaSet::SparkInSchemaSet(SparkSchemaEntry &schema) : SparkCatalogSet(schema.ParentCatalog()), schema(schema) {

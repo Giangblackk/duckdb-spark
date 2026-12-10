@@ -3,6 +3,7 @@
 #include "duckdb/common/case_insensitive_map.hpp"
 #include "duckdb/common/mutex.hpp"
 #include "duckdb/main/database.hpp"
+#include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "duckdb/transaction/transaction.hpp"
 
 namespace duckdb {

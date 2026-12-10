@@ -21,13 +21,12 @@ public:
 	                              const EntryLookupInfo &lookup) override;
 	TableStorageInfo GetStorageInfo(ClientContext &context) override;
 	unique_ptr<SparkTableEntry> AlterEntryDirect(ClientContext &context, AlterInfo &info);
-
-	Catalog &GetCatalog() const {
-		return catalog_;
+	const ColumnList &GetColumns() const override {
+		return columns;
 	}
 
 private:
-	Catalog &catalog_;
+	ColumnList columns;
 };
 } // namespace spark
 } // namespace duckdb

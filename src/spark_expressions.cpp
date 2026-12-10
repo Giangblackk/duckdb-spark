@@ -20,6 +20,7 @@
 #include "duckdb/planner/expression/bound_constant_expression.hpp"
 #include "duckdb/planner/expression/bound_function_expression.hpp"
 #include "duckdb/planner/expression/bound_operator_expression.hpp"
+#include "duckdb/planner/expression/legacy_bound_comparison_expression.hpp"
 #include "spark/connect/expressions.pb.h"
 #include "spark/connect/types.pb.h"
 #include "spark_utils.hpp"
@@ -144,7 +145,7 @@ unique_ptr<::spark::connect::Expression::Literal> ValueToLiteral(const Value &va
 		vector<string> child_names;
 		vector<LogicalType> child_types;
 		for (auto &[child_name, child_type] : child_types_and_names) {
-			child_names.push_back(child_name);
+			child_names.push_back(child_name.GetIdentifierName());
 			child_types.push_back(child_type);
 		}
 		vector<idx_t> not_nulls;
@@ -245,12 +246,12 @@ unique_ptr<::spark::connect::Expression::Literal> ValueToLiteral(const Value &va
 	return and_expr;
 }
 
-unique_ptr<::spark::connect::Expression> ConvertComparison(const BoundComparisonExpression &expr) {
+unique_ptr<::spark::connect::Expression> ConvertComparisonFunction(const BoundFunctionExpression &expr) {
 	auto spark_expr = make_uniq<::spark::connect::Expression>();
-
 	auto func = spark_expr->mutable_unresolved_function();
-	// handle not comparisons
+
 	auto expr_type = expr.GetExpressionType();
+
 	if (expr_type == ExpressionType::COMPARE_NOT_IN || expr_type == ExpressionType::COMPARE_DISTINCT_FROM) {
 		func->set_function_name("not");
 		auto sub_expr = func->add_arguments();
@@ -265,29 +266,20 @@ unique_ptr<::spark::connect::Expression> ConvertComparison(const BoundComparison
 		default:
 			break;
 		}
-		// add function's arguments from left to right
-		auto left_expr = ConvertExpression(*expr.left);
+		auto left_expr = ConvertExpression(BoundComparisonExpression::Left(expr));
 		if (!left_expr) {
 			return nullptr;
-		} else {
-			sub_func->add_arguments()->CopyFrom(*left_expr);
 		}
-		auto right_expr = ConvertExpression(*expr.right);
+		sub_func->add_arguments()->CopyFrom(*left_expr);
+		auto right_expr = ConvertExpression(BoundComparisonExpression::Right(expr));
 		if (!right_expr) {
 			return nullptr;
-		} else {
-			sub_func->add_arguments()->CopyFrom(*right_expr);
 		}
+		sub_func->add_arguments()->CopyFrom(*right_expr);
 		return spark_expr;
-	}
-	// handle between comparison
-	if (expr_type == ExpressionType::COMPARE_BETWEEN) {
-		auto &between_expr = expr.Cast<BoundBetweenExpression>();
-		return ConvertBetween(between_expr);
 	}
 
 	string function_name;
-
 	switch (expr_type) {
 	case ExpressionType::COMPARE_EQUAL:
 		function_name = "=";
@@ -315,70 +307,68 @@ unique_ptr<::spark::connect::Expression> ConvertComparison(const BoundComparison
 		break;
 	default:
 		return nullptr;
-		// throw NotImplementedException("Unsupported comparison type: %s", ExpressionTypeToString(expr_type));
 	}
 
-	// set function name
 	func->set_function_name(function_name);
-	auto left_expr = ConvertExpression(*expr.left);
+	auto left_expr = ConvertExpression(BoundComparisonExpression::Left(expr));
 	if (!left_expr) {
 		return nullptr;
-	} else {
-		func->add_arguments()->CopyFrom(*left_expr);
 	}
-	auto right_expr = ConvertExpression(*expr.right);
+	func->add_arguments()->CopyFrom(*left_expr);
+	auto right_expr = ConvertExpression(BoundComparisonExpression::Right(expr));
 	if (!right_expr) {
 		return nullptr;
-	} else {
-		func->add_arguments()->CopyFrom(*right_expr);
 	}
+	func->add_arguments()->CopyFrom(*right_expr);
 	return spark_expr;
 }
 
-unique_ptr<::spark::connect::Expression> ConvertBetween(const BoundBetweenExpression &expr) {
+unique_ptr<::spark::connect::Expression> ConvertBetweenFunction(const BoundFunctionExpression &expr) {
 	auto spark_expr = make_uniq<::spark::connect::Expression>();
 	// X between A and B equivalent to X >= A and X <= B
-	auto &upper_expr = *expr.upper;
-	auto &lower_expr = *expr.lower;
-	auto &input_expr = *expr.input;
+	auto &input_expr = BoundBetweenExpression::Input(expr);
+	auto &lower_expr = BoundBetweenExpression::LowerBound(expr);
+	auto &upper_expr = BoundBetweenExpression::UpperBound(expr);
+	bool lower_inclusive = BoundBetweenExpression::LowerInclusive(expr);
+	bool upper_inclusive = BoundBetweenExpression::UpperInclusive(expr);
+
 	auto func = spark_expr->mutable_unresolved_function();
 	func->set_function_name("and");
-	// X >= A part
-	auto gte_expr = func->add_arguments();
-	auto gte_expr_func = gte_expr->mutable_unresolved_function();
-	gte_expr_func->set_function_name(">=");
 
 	auto spark_input_expr = ConvertExpression(input_expr);
 	if (!spark_input_expr) {
 		return nullptr;
-	} else {
-		gte_expr_func->add_arguments()->CopyFrom(*spark_input_expr);
 	}
 	auto spark_lower_expr = ConvertExpression(lower_expr);
 	if (!spark_lower_expr) {
 		return nullptr;
-	} else {
-		gte_expr_func->add_arguments()->CopyFrom(*spark_lower_expr);
 	}
-
-	// X <= B part
-	auto lte_expr = func->add_arguments();
-	auto lte_expr_func = lte_expr->mutable_unresolved_function();
-	lte_expr_func->set_function_name("<=");
-	lte_expr_func->add_arguments()->CopyFrom(*spark_input_expr);
 	auto spark_upper_expr = ConvertExpression(upper_expr);
 	if (!spark_upper_expr) {
 		return nullptr;
-	} else {
-		lte_expr_func->add_arguments()->CopyFrom(*spark_upper_expr);
 	}
+
+	// X >= A (or X > A) part
+	auto gte_expr = func->add_arguments();
+	auto gte_func = gte_expr->mutable_unresolved_function();
+	gte_func->set_function_name(lower_inclusive ? ">=" : ">");
+	gte_func->add_arguments()->CopyFrom(*spark_input_expr);
+	gte_func->add_arguments()->CopyFrom(*spark_lower_expr);
+
+	// X <= B (or X < B) part
+	auto lte_expr = func->add_arguments();
+	auto lte_func = lte_expr->mutable_unresolved_function();
+	lte_func->set_function_name(upper_inclusive ? "<=" : "<");
+	lte_func->add_arguments()->CopyFrom(*spark_input_expr);
+	lte_func->add_arguments()->CopyFrom(*spark_upper_expr);
+
 	return spark_expr;
 }
 
 unique_ptr<::spark::connect::Expression> ConvertOperator(const BoundOperatorExpression &expr) {
 	auto spark_expr = make_uniq<::spark::connect::Expression>();
 	auto func = spark_expr->mutable_unresolved_function();
-	auto op_type = expr.type;
+	auto op_type = expr.GetExpressionType();
 	switch (op_type) {
 	case ExpressionType::OPERATOR_NOT: {
 		func->set_function_name("not");
@@ -393,8 +383,8 @@ unique_ptr<::spark::connect::Expression> ConvertOperator(const BoundOperatorExpr
 		// throw NotImplementedException("Unsupported operation type: %s in BOUND_OPERATOR",
 		//                               ExpressionTypeToString(op_type));
 	}
-	for (idx_t i = 0; i < expr.children.size(); i++) {
-		auto &child_expr = *expr.children[i];
+	for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
+		auto &child_expr = *expr.GetChildren()[i];
 		auto spark_child_expr = ConvertExpression(child_expr);
 		if (!spark_child_expr) {
 			return nullptr;
@@ -408,7 +398,7 @@ unique_ptr<::spark::connect::Expression> ConvertOperator(const BoundOperatorExpr
 unique_ptr<::spark::connect::Expression> ConvertConjunction(const BoundConjunctionExpression &expr) {
 	auto spark_expr = make_uniq<::spark::connect::Expression>();
 	auto func = spark_expr->mutable_unresolved_function();
-	auto conj_type = expr.type;
+	auto conj_type = expr.GetExpressionType();
 	switch (conj_type) {
 	case ExpressionType::CONJUNCTION_AND:
 		func->set_function_name("and");
@@ -424,8 +414,8 @@ unique_ptr<::spark::connect::Expression> ConvertConjunction(const BoundConjuncti
 		// throw NotImplementedException("Unsupported operation type: %s in BOUND_CONJUNCTION",
 		//                               ExpressionTypeToString(conj_type));
 	}
-	for (idx_t i = 0; i < expr.children.size(); i++) {
-		auto &child_expr = *expr.children[i];
+	for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
+		auto &child_expr = *expr.GetChildren()[i];
 		auto spark_child_expr = ConvertExpression(child_expr);
 		if (!spark_child_expr) {
 			return nullptr;
@@ -437,12 +427,20 @@ unique_ptr<::spark::connect::Expression> ConvertConjunction(const BoundConjuncti
 }
 
 unique_ptr<::spark::connect::Expression> ConvertFunction(const BoundFunctionExpression &expr) {
+	// Check if this is actually a comparison (DuckDB 2.0 represents comparisons as BoundFunctionExpression)
+	if (BoundComparisonExpression::IsComparison(expr)) {
+		return ConvertComparisonFunction(expr);
+	}
+	// Check if this is a BETWEEN expression
+	if (BoundBetweenExpression::HasValidBindData(expr)) {
+		return ConvertBetweenFunction(expr);
+	}
 	// TODO: verify that function is available in Spark Catalog and the function signature is correct
 	auto spark_expr = make_uniq<::spark::connect::Expression>();
 	auto func = spark_expr->mutable_unresolved_function();
-	func->set_function_name(expr.function.name);
-	for (idx_t i = 0; i < expr.children.size(); i++) {
-		auto &child_expr = *expr.children[i];
+	func->set_function_name(expr.Function().GetName().GetIdentifierName());
+	for (idx_t i = 0; i < expr.GetChildren().size(); i++) {
+		auto &child_expr = *expr.GetChildren()[i];
 		auto spark_child_expr = ConvertExpression(child_expr);
 		if (!spark_child_expr) {
 			return nullptr;
@@ -459,13 +457,91 @@ unique_ptr<::spark::connect::Expression> ConvertExpression(const Expression &exp
 	case ExpressionClass::INVALID:
 		return nullptr;
 		// throw InvalidInputException("Invalid Expression");
-	case ExpressionClass::BOUND_COMPARISON: {
-		auto &comp_expr = expression.Cast<BoundComparisonExpression>();
-		return ConvertComparison(comp_expr);
+	case ExpressionClass::LEGACY_BOUND_COMPARISON: {
+		auto &comp_expr = expression.Cast<LegacyBoundComparisonExpression>();
+		// build a temporary BoundComparisonExpression-like wrapper for reuse
+		auto spark_expr = make_uniq<::spark::connect::Expression>();
+		auto func = spark_expr->mutable_unresolved_function();
+		auto expr_type = comp_expr.GetExpressionType();
+		string function_name;
+		switch (expr_type) {
+		case ExpressionType::COMPARE_EQUAL:
+			function_name = "=";
+			break;
+		case ExpressionType::COMPARE_NOTEQUAL:
+			function_name = "!=";
+			break;
+		case ExpressionType::COMPARE_LESSTHAN:
+			function_name = "<";
+			break;
+		case ExpressionType::COMPARE_GREATERTHAN:
+			function_name = ">";
+			break;
+		case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+			function_name = "<=";
+			break;
+		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+			function_name = ">=";
+			break;
+		case ExpressionType::COMPARE_IN:
+			function_name = "in";
+			break;
+		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+			function_name = "<=>";
+			break;
+		case ExpressionType::COMPARE_NOT_IN: {
+			func->set_function_name("not");
+			auto sub_expr = func->add_arguments();
+			auto sub_func = sub_expr->mutable_unresolved_function();
+			sub_func->set_function_name("in");
+			auto left_expr = ConvertExpression(*comp_expr.left);
+			if (!left_expr) {
+				return nullptr;
+			}
+			sub_func->add_arguments()->CopyFrom(*left_expr);
+			auto right_expr = ConvertExpression(*comp_expr.right);
+			if (!right_expr) {
+				return nullptr;
+			}
+			sub_func->add_arguments()->CopyFrom(*right_expr);
+			return spark_expr;
+		}
+		case ExpressionType::COMPARE_DISTINCT_FROM: {
+			func->set_function_name("not");
+			auto sub_expr = func->add_arguments();
+			auto sub_func = sub_expr->mutable_unresolved_function();
+			sub_func->set_function_name("<=>");
+			auto left_expr = ConvertExpression(*comp_expr.left);
+			if (!left_expr) {
+				return nullptr;
+			}
+			sub_func->add_arguments()->CopyFrom(*left_expr);
+			auto right_expr = ConvertExpression(*comp_expr.right);
+			if (!right_expr) {
+				return nullptr;
+			}
+			sub_func->add_arguments()->CopyFrom(*right_expr);
+			return spark_expr;
+		}
+		default:
+			return nullptr;
+		}
+		func->set_function_name(function_name);
+		auto left_expr = ConvertExpression(*comp_expr.left);
+		if (!left_expr) {
+			return nullptr;
+		}
+		func->add_arguments()->CopyFrom(*left_expr);
+		auto right_expr = ConvertExpression(*comp_expr.right);
+		if (!right_expr) {
+			return nullptr;
+		}
+		func->add_arguments()->CopyFrom(*right_expr);
+		return spark_expr;
 	}
 	case ExpressionClass::BOUND_CONSTANT: {
 		auto &const_expr = expression.Cast<BoundConstantExpression>();
-		auto value = const_expr.value;
+		const auto &value = const_expr.GetValue();
 		// set second argument - the constant value
 		auto spark_expr = make_uniq<::spark::connect::Expression>();
 		auto literal = ValueToLiteral(value);
@@ -478,12 +554,12 @@ unique_ptr<::spark::connect::Expression> ConvertExpression(const Expression &exp
 	case ExpressionClass::BOUND_COLUMN_REF: {
 		auto &col_expr = expression.Cast<BoundColumnRefExpression>();
 		auto spark_expr = make_uniq<::spark::connect::Expression>();
-		spark_expr->mutable_unresolved_attribute()->set_unparsed_identifier(col_expr.GetName());
+		spark_expr->mutable_unresolved_attribute()->set_unparsed_identifier(col_expr.GetName().GetIdentifierName());
 		return spark_expr;
 	}
-	case ExpressionClass::BOUND_BETWEEN: {
-		auto &between_expr = expression.Cast<BoundBetweenExpression>();
-		return ConvertBetween(between_expr);
+	case ExpressionClass::LEGACY_BOUND_BETWEEN: {
+		auto &between_expr = expression.Cast<BoundFunctionExpression>();
+		return ConvertBetweenFunction(between_expr);
 	}
 	case ExpressionClass::BOUND_OPERATOR: {
 		auto &op_expr = expression.Cast<BoundOperatorExpression>();
@@ -520,7 +596,7 @@ unique_ptr<::spark::connect::Expression> ConvertExpression(const Expression &exp
 
 	case ExpressionClass::BOUND_AGGREGATE:
 	case ExpressionClass::BOUND_CASE:
-	case ExpressionClass::BOUND_CAST:
+	case ExpressionClass::LEGACY_BOUND_CAST:
 	case ExpressionClass::BOUND_DEFAULT:
 	case ExpressionClass::BOUND_PARAMETER:
 	case ExpressionClass::BOUND_REF:
@@ -529,7 +605,6 @@ unique_ptr<::spark::connect::Expression> ConvertExpression(const Expression &exp
 	case ExpressionClass::BOUND_UNNEST:
 	case ExpressionClass::BOUND_LAMBDA:
 	case ExpressionClass::BOUND_LAMBDA_REF:
-	case ExpressionClass::BOUND_EXPRESSION:
 	case ExpressionClass::BOUND_EXPANDED:
 	default: {
 		return nullptr;

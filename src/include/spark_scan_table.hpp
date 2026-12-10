@@ -23,12 +23,7 @@ struct ScanTableParams {
 struct SparkScanTableBindData : public ArrowScanFunctionData {
 	// default constructor
 	explicit SparkScanTableBindData(shared_ptr<SparkGRPCClient> &spark_client, ScanTableParams &params)
-	    : ArrowScanFunctionData(&SparkStreamFactory::Produce, 0, make_shared_ptr<FactoryDependency>(nullptr)),
-	      spark_client(spark_client), params(params) {
-	}
-
-	shared_ptr<FactoryDependency> GetFactoryDependency() {
-		return dependency ? shared_ptr_cast<DependencyItem, FactoryDependency>(dependency) : nullptr;
+	    : ArrowScanFunctionData(nullptr), spark_client(spark_client), params(params) {
 	}
 
 	SparkScanTableBindData(const SparkScanTableBindData &) = delete;
@@ -62,7 +57,7 @@ public:
 
 private:
 	static unique_ptr<FunctionData> SparkScanTableBind(ClientContext &context, TableFunctionBindInput &input,
-	                                                   vector<LogicalType> &return_types, vector<string> &names);
+	                                                   vector<LogicalType> &return_types, vector<Identifier> &names);
 	static unique_ptr<GlobalTableFunctionState> SparkScanTableInitGlobal(ClientContext &context,
 	                                                                     TableFunctionInitInput &input);
 	static unique_ptr<LocalTableFunctionState> SparkScanTableInitLocal(ExecutionContext &context,

@@ -3,9 +3,11 @@
 #include "duckdb/catalog/catalog.hpp"
 #include "duckdb/common/exception/catalog_exception.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/identifier.hpp"
 #include "duckdb/common/string.hpp"
 #include "duckdb/common/types.hpp"
 #include "duckdb/common/types/value.hpp"
+#include "duckdb/common/unique_ptr.hpp"
 #include "duckdb/parser/parsed_data/create_schema_info.hpp"
 #include "spark_catalog.hpp"
 #include "spark_catalog_set.hpp"
@@ -30,16 +32,17 @@ optional_ptr<CatalogEntry> SparkSchemaSet::CreateSchema(ClientContext &context, 
 	auto status = spark_client->GetStatus(plan);
 	if (!status.ok()) {
 		throw CatalogException("Fail to create Spark schema `%s` in catalog `%s`. SQL command: `%s`. Error: `%s`.",
-		                       info.schema, info.catalog, sql_string, status.error_message());
+		                       info.SchemaName().GetIdentifierName(), info.SchemaCatalog().GetIdentifierName(),
+		                       sql_string, status.error_message());
 	}
 	auto schema_entry = make_uniq<SparkSchemaEntry>(catalog, info);
 	return CreateEntry(std::move(schema_entry));
 }
 
-std::vector<CreateSchemaInfo> SparkSchemaSet::ParseRecordBatches(arrow::RecordBatchVector &batches) {
+vector<unique_ptr<CreateSchemaInfo>> SparkSchemaSet::ParseRecordBatches(arrow::RecordBatchVector &batches) {
 	// for each record batch, get schema, validate schema conversion compatibility before handling data
 	// extract record batch data and cast to destination type
-	std::vector<CreateSchemaInfo> schemas;
+	vector<unique_ptr<CreateSchemaInfo>> schemas;
 	for (auto &batch : batches) {
 		auto schema = batch->schema();
 		auto field_names = schema->field_names();
@@ -53,15 +56,15 @@ std::vector<CreateSchemaInfo> SparkSchemaSet::ParseRecordBatches(arrow::RecordBa
 		auto name_array = std::static_pointer_cast<arrow::StringArray>(batch->GetColumnByName("name"));
 		auto description_array = std::static_pointer_cast<arrow::StringArray>(batch->GetColumnByName("description"));
 		for (int64_t i = 0; i < batch->num_rows(); i++) {
-			CreateSchemaInfo schema_info;
+			auto schema_info = make_uniq<CreateSchemaInfo>();
 			if (!name_array->IsNull(i)) {
-				schema_info.schema = name_array->GetString(i);
+				schema_info->SetSchema(Identifier(name_array->GetString(i)));
 				if (!description_array->IsNull(i)) {
-					schema_info.comment = description_array->GetString(i);
+					schema_info->comment = description_array->GetString(i);
 				}
-				schema_info.internal = false;
-				schema_info.temporary = false;
-				schemas.push_back(schema_info);
+				schema_info->internal = false;
+				schema_info->temporary = false;
+				schemas.push_back(std::move(schema_info));
 			}
 		}
 	}
@@ -75,7 +78,7 @@ void SparkSchemaSet::LoadEntries(DatabaseInstance &db) {
 	auto data = spark_client->GetRecordBatches(plan);
 	auto schemas = ParseRecordBatches(data);
 	for (auto &schema_info : schemas) {
-		auto schema_entry = make_uniq<SparkSchemaEntry>(catalog, schema_info);
+		auto schema_entry = make_uniq<SparkSchemaEntry>(catalog, *schema_info);
 		CreateEntry(std::move(schema_entry));
 	}
 }
