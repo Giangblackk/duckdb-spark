@@ -16,10 +16,11 @@ find_package(Protobuf CONFIG REQUIRED)
 find_package(gRPC CONFIG REQUIRED)
 find_package(Snappy CONFIG REQUIRED)
 if(TARGET Snappy::snappy AND NOT TARGET Snappy::snappy-static)
-# Arrow 20's static config expects Snappy::snappy-static, while vcpkg exports Snappy::snappy.
-add_library(Snappy::snappy-static INTERFACE IMPORTED)
-set_target_properties(Snappy::snappy-static
-PROPERTIES INTERFACE_LINK_LIBRARIES Snappy::snappy)
+  # Arrow 20's static config expects Snappy::snappy-static, while vcpkg exports
+  # Snappy::snappy.
+  add_library(Snappy::snappy-static INTERFACE IMPORTED)
+  set_target_properties(Snappy::snappy-static
+                        PROPERTIES INTERFACE_LINK_LIBRARIES Snappy::snappy)
 endif()
 find_package(Arrow REQUIRED)
 
@@ -57,33 +58,30 @@ build_loadable_extension(${TARGET_NAME} " " ${EXTENSION_SOURCES})
 # downstream consumers only inherit link requirements, not compile features.
 
 function(link_libraries_to_extension target_name)
-    set(extension_link_deps
-        gRPC::gpr
-        gRPC::grpc
-        gRPC::grpc++
-        gRPC::grpc++_alts
-        protobuf::libprotobuf
-        "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
-        spark_proto
-    )
-    target_link_libraries(${target_name} ${extension_link_deps})
+  set(extension_link_deps
+      gRPC::gpr
+      gRPC::grpc
+      gRPC::grpc++
+      gRPC::grpc++_alts
+      protobuf::libprotobuf
+      "$<IF:$<BOOL:${ARROW_BUILD_STATIC}>,Arrow::arrow_static,Arrow::arrow_shared>"
+      spark_proto)
+  target_link_libraries(${target_name} ${extension_link_deps})
 
-    get_target_property(target_type ${target_name} TYPE)
-    if(target_type STREQUAL "STATIC_LIBRARY")
-        get_target_property(interface_link_libraries ${target_name}
-                            INTERFACE_LINK_LIBRARIES)
-        if(interface_link_libraries STREQUAL
-           "interface_link_libraries-NOTFOUND")
-            set(interface_link_libraries "")
-        endif()
-        foreach(link_dep IN LISTS extension_link_deps)
-            list(REMOVE_ITEM interface_link_libraries "${link_dep}")
-            list(APPEND interface_link_libraries "$<LINK_ONLY:${link_dep}>")
-        endforeach()
-        set_property(
-            TARGET ${target_name} PROPERTY INTERFACE_LINK_LIBRARIES
-                                           "${interface_link_libraries}")
+  get_target_property(target_type ${target_name} TYPE)
+  if(target_type STREQUAL "STATIC_LIBRARY")
+    get_target_property(interface_link_libraries ${target_name}
+                        INTERFACE_LINK_LIBRARIES)
+    if(interface_link_libraries STREQUAL "interface_link_libraries-NOTFOUND")
+      set(interface_link_libraries "")
     endif()
+    foreach(link_dep IN LISTS extension_link_deps)
+      list(REMOVE_ITEM interface_link_libraries "${link_dep}")
+      list(APPEND interface_link_libraries "$<LINK_ONLY:${link_dep}>")
+    endforeach()
+    set_property(TARGET ${target_name} PROPERTY INTERFACE_LINK_LIBRARIES
+                                                "${interface_link_libraries}")
+  endif()
 endfunction()
 
 link_libraries_to_extension(${EXTENSION_NAME})
