@@ -6,9 +6,12 @@
 #include "duckdb/common/exception/binder_exception.hpp"
 #include "duckdb/common/helper.hpp"
 #include "duckdb/common/typedefs.hpp"
+#include "duckdb/common/types.hpp"
 #include "duckdb/common/unique_ptr.hpp"
 #include "duckdb/common/vector.hpp"
 #include "duckdb/function/function.hpp"
+#include "duckdb/main/attached_database.hpp"
+#include "duckdb/main/database_manager.hpp"
 #include "duckdb/optimizer/column_lifetime_analyzer.hpp"
 #include "duckdb/planner/bound_tokens.hpp"
 #include "duckdb/planner/expression.hpp"
@@ -17,6 +20,7 @@
 #include "spark/connect/expressions.pb.h"
 #include "spark/connect/relations.pb.h"
 #include "spark_arrow_reader.hpp"
+#include "spark_catalog.hpp"
 #include "spark_expressions.hpp"
 
 #include <utility>
@@ -151,25 +155,34 @@ unique_ptr<FunctionData> SparkScanTableFunction::SparkScanTableBind(ClientContex
                                                                     TableFunctionBindInput &input,
                                                                     vector<LogicalType> &return_types,
                                                                     vector<Identifier> &names) {
-	// Get parameters from named_argument_map_t (keys are Identifier)
-	auto it_endpoint = input.named_parameters.find(Identifier("endpoint"));
-	auto it_table_name = input.named_parameters.find(Identifier("table_name"));
-	if (it_endpoint == input.named_parameters.end()) {
-		throw BinderException("spark_scan_table: missing required parameter 'endpoint'");
+	// Get parameters
+	auto catalog_name = input.inputs[0].GetValue<string>();
+	auto table_name = input.inputs[1].GetValue<string>();
+
+	auto &database_manager = DatabaseManager::Get(context);
+	auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
+
+	if (!database) {
+		throw BinderException("Catalog `%s` could not be found.", catalog_name);
 	}
-	if (it_table_name == input.named_parameters.end()) {
-		throw BinderException("spark_scan_table: missing required parameter 'table_name'");
+
+	auto &catalog = database->GetCatalog();
+	if (catalog.GetCatalogType() != SPARK_CATALOG_TYPE) {
+		throw BinderException("Catalog `%s` is not a Spark catalog.", catalog_name);
 	}
-	auto endpoint = it_endpoint->second.GetValue<std::string>();
-	auto table_name = it_table_name->second.GetValue<std::string>();
+
+	auto &spark_catalog = catalog.Cast<SparkCatalog>();
+	auto &spark_client = spark_catalog.spark_client;
+
+	if (!spark_client) {
+		throw BinderException("Spark catalog `%s` could not connect.", catalog_name);
+	}
+
 	ScanTableParams params;
 	params.table_name = table_name;
 
-	// Get existing Spark gRPC Client or create new for this endpoint
-	auto sparkClient = SparkGRPCClient::GetOrCreateSparkClient(context, endpoint);
-
 	// Add Spark gRPC client to table function data
-	unique_ptr<SparkScanTableBindData> bind_data = make_uniq<SparkScanTableBindData>(sparkClient, params);
+	unique_ptr<SparkScanTableBindData> bind_data = make_uniq<SparkScanTableBindData>(spark_client, params);
 
 	// build Spark gRPC Plan to get table schema
 	auto read_table_plan = bind_data->spark_client->PlanReadTable(params.table_name);
@@ -252,14 +265,9 @@ void SparkPushdownComplexFilter(ClientContext &context, LogicalGet &get, Functio
 }
 
 SparkScanTableFunction::SparkScanTableFunction()
-    : TableFunction("spark_scan_table", {}, SparkScanTableFunction::SparkScanTableExecute,
-                    SparkScanTableFunction::SparkScanTableBind, SparkScanTableFunction::SparkScanTableInitGlobal,
-                    SparkScanTableInitLocal) {
-	TypedKwargs options;
-	options.Add("endpoint", LogicalType::VARCHAR);
-	options.Add("table_name", LogicalType::VARCHAR);
-	GetSignature().AddTypedKwargs("options", std::move(options));
-
+    : TableFunction("spark_scan_table", {LogicalType::VARCHAR, LogicalType::VARCHAR},
+                    SparkScanTableFunction::SparkScanTableExecute, SparkScanTableFunction::SparkScanTableBind,
+                    SparkScanTableFunction::SparkScanTableInitGlobal, SparkScanTableInitLocal) {
 	projection_pushdown = true;
 	// enable simple non-composite filters
 	filter_pushdown = true;

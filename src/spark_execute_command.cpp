@@ -94,24 +94,29 @@ static unique_ptr<FunctionData> SparkExecuteCommandBind(ClientContext &context, 
 	auto &database_manager = DatabaseManager::Get(context);
 	auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
 
-	if (database) {
-		auto &catalog = database->GetCatalog();
-		if (catalog.GetCatalogType() != "spark") {
-			throw BinderException("Database " + catalog_name + " is not a Spark database/catalog");
-		}
-		auto &spark_catalog = catalog.Cast<SparkCatalog>();
-		auto &sparkClient = spark_catalog.spark_client;
-		// Add Spark gRPC client to table function data
-		unique_ptr<SparkExecuteCommandBindData> bind_data =
-		    make_uniq<SparkExecuteCommandBindData>(sparkClient, sql_command);
-		names.emplace_back("status");
-		return_types.emplace_back(duckdb::LogicalTypeId::VARCHAR);
-		names.emplace_back("message");
-		return_types.emplace_back(duckdb::LogicalTypeId::VARCHAR);
-		return std::move(bind_data);
-	} else {
-		throw BinderException("Database " + catalog_name + " is not found");
+	if (!database) {
+		throw BinderException("Catalog `%s` could not be found.", catalog_name);
 	}
+
+	auto &catalog = database->GetCatalog();
+	if (catalog.GetCatalogType() != SPARK_CATALOG_TYPE) {
+		throw BinderException("Catalog `%s` is not a Spark catalog.", catalog_name);
+	}
+
+	auto &spark_catalog = catalog.Cast<SparkCatalog>();
+	auto &spark_client = spark_catalog.spark_client;
+
+	if (!spark_client) {
+		throw BinderException("Spark catalog `%s` could not connect.", catalog_name);
+	}
+
+	unique_ptr<SparkExecuteCommandBindData> bind_data =
+	    make_uniq<SparkExecuteCommandBindData>(spark_client, sql_command);
+	names.emplace_back("status");
+	return_types.emplace_back(duckdb::LogicalTypeId::VARCHAR);
+	names.emplace_back("message");
+	return_types.emplace_back(duckdb::LogicalTypeId::VARCHAR);
+	return std::move(bind_data);
 }
 
 SparkExecuteCommandFunction::SparkExecuteCommandFunction()

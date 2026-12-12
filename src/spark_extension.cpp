@@ -20,6 +20,11 @@
 namespace duckdb {
 
 static void LoadInternal(ExtensionLoader &loader) {
+	ScalarFunction spark_version_fn("spark_version", {LogicalType::VARCHAR}, LogicalType::VARCHAR,
+	                                spark::SparkVersionFunction);
+	spark_version_fn.SetFallible();
+	loader.RegisterFunction(std::move(spark_version_fn));
+
 	spark::SparkScanTableFunction spark_scan_table_function;
 	loader.RegisterFunction(spark_scan_table_function);
 

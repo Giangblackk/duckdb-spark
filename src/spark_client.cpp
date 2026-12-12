@@ -1,13 +1,18 @@
 #include "spark_client.hpp"
 
+#include "duckdb/catalog/catalog.hpp"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/types.hpp"
+#include "duckdb/common/vector/string_vector.hpp"
+#include "duckdb/main/attached_database.hpp"
+#include "duckdb/main/database_manager.hpp"
 #include "spark/connect/base.pb.h"
 #include "spark/connect/catalog.pb.h"
 #include "spark/connect/commands.pb.h"
 #include "spark/connect/expressions.pb.h"
 #include "spark/connect/relations.pb.h"
 #include "spark/connect/types.pb.h"
+#include "spark_catalog.hpp"
 #include "spark_utils.hpp"
 
 #include <arrow/buffer.h>
@@ -37,7 +42,8 @@ namespace spark {
 
 SparkGRPCClient::SparkGRPCClient(const std::string &uri)
     : channel(grpc::CreateChannel(uri, grpc::InsecureChannelCredentials())),
-      stub_(::spark::connect::SparkConnectService::NewStub(channel)), session_id(generate_uuid()) {
+      stub_(::spark::connect::SparkConnectService::NewStub(channel)), session_id(generate_uuid()),
+      spark_version(GetSparkVersion()) {
 	// Check gRPC connectivity state
 	// try to connect
 	auto deadline = std::chrono::system_clock::now() + std::chrono::seconds(DEFAULT_TIMEOUT_SEC);
@@ -47,6 +53,25 @@ SparkGRPCClient::SparkGRPCClient(const std::string &uri)
 		                          DEFAULT_TIMEOUT_SEC);
 	}
 };
+
+std::string SparkGRPCClient::GetSparkVersion() {
+	::spark::connect::AnalyzePlanRequest analyze_plan_request;
+	auto operation_id = generate_uuid();
+	analyze_plan_request.set_session_id(session_id);
+	::spark::connect::AnalyzePlanRequest_SparkVersion spark_version_analyze_request;
+	analyze_plan_request.mutable_spark_version()->CopyFrom(spark_version_analyze_request);
+
+	// execute plan
+	grpc::ClientContext context;
+	::spark::connect::AnalyzePlanResponse resp;
+	auto status = stub_->AnalyzePlan(&context, analyze_plan_request, &resp);
+	if (!status.ok()) {
+		throw ConnectionException(status.error_message());
+	}
+
+	auto spark_version = resp.spark_version().version();
+	return spark_version;
+}
 
 grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string> &configs) {
 	::spark::connect::ConfigRequest request;
@@ -403,7 +428,7 @@ arrow::RecordBatchVector SparkGRPCClient::GetRecordBatches(::spark::connect::Pla
 			if (!_result.ok()) {
 				continue;
 			}
-			auto reader = _result.ValueOrDie();
+			const auto &reader = _result.ValueOrDie();
 
 			// read record batches from reader
 			std::shared_ptr<arrow::RecordBatch> batch;
@@ -460,7 +485,7 @@ SparkGRPCClient::IterateSparkSteamState(const std::shared_ptr<SparkStreamState> 
 			if (!_result.ok()) {
 				return arrow::Status::IOError("RecordBatchStreamReader::Open error: " + _result.status().message());
 			}
-			auto batch_reader = _result.ValueOrDie();
+			const auto &batch_reader = _result.ValueOrDie();
 
 			// read record batches from reader
 			std::shared_ptr<arrow::RecordBatch> batch;
@@ -626,5 +651,35 @@ shared_ptr<SparkGRPCClient> SparkGRPCClient::GetOrCreateSparkClient(ClientContex
 	return spark_client_state->spark_client;
 }
 
+void SparkVersionFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	// get ClientContext
+	auto &context = state.GetContext();
+	auto &database_manager = DatabaseManager::Get(context);
+
+	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](const string_t &input_catalog) {
+		string_t output_version;
+		std::string catalog_name = input_catalog.GetString();
+		// Get database from catalog name
+		auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
+
+		if (!database) {
+			throw InvalidInputException("Catalog `%s` could not be found.", catalog_name);
+		}
+		auto &catalog = database->GetCatalog();
+
+		// invalid catalog to check for spark version
+		if (catalog.GetCatalogType() != SPARK_CATALOG_TYPE) {
+			throw InvalidInputException("Catalog `%s` is not a Spark catalog.", catalog_name);
+		}
+		auto &spark_catalog = catalog.Cast<SparkCatalog>();
+		auto &spark_client = spark_catalog.spark_client;
+
+		if (!spark_client) {
+			throw InternalException("Spark catalog `%s` could not connect to get Spark version.", catalog_name);
+		}
+
+		return StringVector::AddString(result, spark_client->GetSparkVersion());
+	});
+}
 } // namespace spark
 } // namespace duckdb

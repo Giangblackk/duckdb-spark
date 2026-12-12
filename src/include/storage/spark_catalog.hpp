@@ -10,15 +10,17 @@ namespace duckdb {
 namespace spark {
 
 #define SPARK_DEFAULT_CATALOG "spark_catalog"
+#define SPARK_CATALOG_TYPE    "spark"
 class SparkCatalog : public Catalog {
 public:
 	explicit SparkCatalog(AttachedDatabase &db_p, const string &connection_str, SparkAttachOptions options_p);
 	~SparkCatalog() override = default;
 
 	string GetCatalogType() override {
-		return "spark";
+		return SPARK_CATALOG_TYPE;
 	}
 	void Initialize(bool load_builtin) override;
+	void Initialize(optional_ptr<ClientContext> context, bool load_builtin) override;
 	//! Creates a schema in the catalog.
 	optional_ptr<CatalogEntry> CreateSchema(CatalogTransaction transaction, CreateSchemaInfo &info) override;
 	optional_ptr<SchemaCatalogEntry> LookupSchema(CatalogTransaction transaction, const EntryLookupInfo &schema_lookup,

@@ -43,6 +43,7 @@ struct SparkStreamState {
 class SparkGRPCClient {
 public:
 	explicit SparkGRPCClient(const std::string &endpoint);
+	std::string GetSparkVersion();
 	grpc::Status SetConfigs(const std::map<std::string, std::string> &configs);
 	::spark::connect::Plan PlanListCatalogs(const std::string &pattern);
 	::spark::connect::Plan PlanListDatabases(const std::string &pattern);
@@ -91,6 +92,7 @@ private:
 	std::unique_ptr<::spark::connect::SparkConnectService::Stub> stub_;
 	std::string session_id;
 	int64_t next_plan_id = 1;
+	std::string spark_version;
 };
 
 class SparkClientState : public ClientContextState {
@@ -102,6 +104,10 @@ public:
 
 	shared_ptr<SparkGRPCClient> spark_client;
 };
+
+/// DuckDB scalar function entry point for
+/// spark_version(catalog_name) -> STRING
+void SparkVersionFunction(DataChunk &args, ExpressionState &state, Vector &result);
 
 } // namespace spark
 } // namespace duckdb

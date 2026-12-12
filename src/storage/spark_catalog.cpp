@@ -23,19 +23,25 @@ namespace spark {
 SparkCatalog::SparkCatalog(AttachedDatabase &db_p, const string &connection_str, SparkAttachOptions options_p)
     : Catalog(db_p), config(SparkConfig::FromURI(connection_str)), options(std::move(options_p)), schemas(*this),
       db_path(connection_str) {
-	spark_client = make_shared_ptr<SparkGRPCClient>(config.GetEndpoint());
-	// if not default spark catalog, set current catalog for spark gRPC client
-	if (options.catalog != SPARK_DEFAULT_CATALOG) {
-		auto plan = spark_client->PlanSetCurrentCatalog(options.catalog);
-		auto status = spark_client->GetStatus(plan);
-		if (!status.ok()) {
-			throw BinderException("Fail to set spark catalog: `%s`. Error: `%s`.", options.catalog,
-			                      status.error_message());
-		}
-	}
 }
 
 void SparkCatalog::Initialize(bool load_builtin) {
+}
+
+void SparkCatalog::Initialize(optional_ptr<ClientContext> context, bool load_builtin) {
+	if (context) {
+		spark_client = SparkGRPCClient::GetOrCreateSparkClient(*context, config.GetEndpoint());
+		// if not default spark catalog, set current catalog for spark gRPC client
+		if (options.catalog != SPARK_DEFAULT_CATALOG) {
+			auto plan = spark_client->PlanSetCurrentCatalog(options.catalog);
+			auto status = spark_client->GetStatus(plan);
+			if (!status.ok()) {
+				throw BinderException("Fail to set spark catalog: `%s`. Error: `%s`.", options.catalog,
+				                      status.error_message());
+			}
+		}
+	}
+	Initialize(load_builtin);
 }
 
 optional_ptr<CatalogEntry> SparkCatalog::CreateSchema(CatalogTransaction transaction, CreateSchemaInfo &info) {

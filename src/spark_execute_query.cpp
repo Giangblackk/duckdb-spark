@@ -109,68 +109,72 @@ unique_ptr<FunctionData> SparkExecuteQueryFunction::SparkExecuteQueryBind(Client
 	auto &database_manager = DatabaseManager::Get(context);
 	auto database = database_manager.GetDatabase(context, Identifier(catalog_name));
 
-	if (database) {
-		auto &catalog = database->GetCatalog();
-		if (catalog.GetCatalogType() != "spark") {
-			throw BinderException("Database " + catalog_name + " is not a Spark database/catalog");
-		}
-		auto &spark_catalog = catalog.Cast<SparkCatalog>();
-		auto &sparkClient = spark_catalog.spark_client;
-		// Add Spark gRPC client to table function data
-		unique_ptr<SparkExecuteQueryBindData> bind_data = make_uniq<SparkExecuteQueryBindData>(sparkClient, sql_query);
-
-		// parsing sql_query to validate it's valid query for execution
-		auto parser = Parser::GetBuiltinParser();
-		parser.ParseQuery(sql_query);
-		if (parser.statements.size() == 0) {
-			throw BinderException("There is no statement in the input SQL query");
-		}
-		if (parser.statements.size() != 1) {
-			throw BinderException("SQL query of multiple statements are currently not supported");
-		}
-		auto &stmt = parser.statements[0];
-		switch (stmt->type) { // StatementType enum
-		case StatementType::SELECT_STATEMENT:
-			break;
-		default:
-			throw BinderException("This function does not support SQL statements of type `%s`. Please switch to use "
-			                      "`spark_command` for more versatile SQL commands.",
-			                      StatementTypeToString(stmt->type));
-			break;
-		}
-
-		// get arrow schema from analyzing plan, export and populate schema to attributes
-		auto arrow_shema = bind_data->spark_client->AnalyzePlanToArrowSchema(bind_data->execute_query_plan);
-
-		// avoid edge case of empty output schema
-		if (arrow_shema->num_fields() == 0) {
-			throw BinderException(
-			    "Empty output schema. If you are executing Spark SQL commands which return empty output. "
-			    "Please switch to use `spark_command` for more versatile SQL commands.");
-		}
-
-		//  export schema from C++ to C
-		auto status = arrow::ExportSchema(*std::move(arrow_shema), &bind_data->schema_root.arrow_schema);
-		if (!status.ok()) {
-			throw BinderException("Arrow schema export failed: " + status.ToString());
-		}
-		ArrowTableFunction::PopulateArrowTableSchema(context, bind_data->arrow_table,
-		                                             bind_data->schema_root.arrow_schema);
-
-		// Initialize the names and return types from analyze plan
-		names.clear();
-		for (const auto &n : bind_data->arrow_table.GetNames()) {
-			names.emplace_back(n);
-		}
-		return_types = bind_data->arrow_table.GetTypes();
-
-		bind_data->names = bind_data->arrow_table.GetNames();
-		bind_data->all_types = return_types;
-
-		return std::move(bind_data);
-	} else {
-		throw BinderException("Database " + catalog_name + " is not found");
+	if (!database) {
+		throw BinderException("Catalog `%s` could not be found.", catalog_name);
 	}
+
+	auto &catalog = database->GetCatalog();
+	if (catalog.GetCatalogType() != SPARK_CATALOG_TYPE) {
+		throw BinderException("Catalog `%s` is not a Spark catalog.", catalog_name);
+	}
+
+	auto &spark_catalog = catalog.Cast<SparkCatalog>();
+	auto &spark_client = spark_catalog.spark_client;
+
+	if (!spark_client) {
+		throw BinderException("Spark catalog `%s` could not connect.", catalog_name);
+	}
+
+	// Add Spark gRPC client to table function data
+	unique_ptr<SparkExecuteQueryBindData> bind_data = make_uniq<SparkExecuteQueryBindData>(spark_client, sql_query);
+
+	// parsing sql_query to validate it's valid query for execution
+	auto parser = Parser::GetBuiltinParser();
+	parser.ParseQuery(sql_query);
+	if (parser.statements.size() == 0) {
+		throw BinderException("There is no statement in the input SQL query");
+	}
+	if (parser.statements.size() != 1) {
+		throw BinderException("SQL query of multiple statements are currently not supported");
+	}
+	auto &stmt = parser.statements[0];
+	switch (stmt->type) { // StatementType enum
+	case StatementType::SELECT_STATEMENT:
+		break;
+	default:
+		throw BinderException("This function does not support SQL statements of type `%s`. Please switch to use "
+		                      "`spark_command` for more versatile SQL commands.",
+		                      StatementTypeToString(stmt->type));
+		break;
+	}
+
+	// get arrow schema from analyzing plan, export and populate schema to attributes
+	auto arrow_shema = bind_data->spark_client->AnalyzePlanToArrowSchema(bind_data->execute_query_plan);
+
+	// avoid edge case of empty output schema
+	if (arrow_shema->num_fields() == 0) {
+		throw BinderException("Empty output schema. If you are executing Spark SQL commands which return empty output. "
+		                      "Please switch to use `spark_command` for more versatile SQL commands.");
+	}
+
+	//  export schema from C++ to C
+	auto status = arrow::ExportSchema(*std::move(arrow_shema), &bind_data->schema_root.arrow_schema);
+	if (!status.ok()) {
+		throw BinderException("Arrow schema export failed: " + status.ToString());
+	}
+	ArrowTableFunction::PopulateArrowTableSchema(context, bind_data->arrow_table, bind_data->schema_root.arrow_schema);
+
+	// Initialize the names and return types from analyze plan
+	names.clear();
+	for (const auto &n : bind_data->arrow_table.GetNames()) {
+		names.emplace_back(n);
+	}
+	return_types = bind_data->arrow_table.GetTypes();
+
+	bind_data->names = bind_data->arrow_table.GetNames();
+	bind_data->all_types = return_types;
+
+	return std::move(bind_data);
 }
 
 SparkExecuteQueryFunction::SparkExecuteQueryFunction()
