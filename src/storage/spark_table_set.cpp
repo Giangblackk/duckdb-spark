@@ -81,7 +81,7 @@ void SparkTableSet::AlterTable(ClientContext &context, AlterTableInfo &info) {
 void SparkTableSet::LoadEntries(DatabaseInstance &db) {
 	auto &spark_catalog = catalog.Cast<SparkCatalog>();
 	auto spark_client = spark_catalog.spark_client;
-	auto list_table_plan = spark_client->PlanListTables("*", schema.GetSchemaName());
+	auto list_table_plan = spark_client->PlanListTables("*", schema.name.GetIdentifierName());
 	auto data = spark_client->GetRecordBatches(list_table_plan);
 	auto table_infos = ParseRecordBatches(data);
 

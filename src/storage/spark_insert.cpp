@@ -153,7 +153,7 @@ SinkFinalizeType SparkInsert::Finalize(Pipeline &pipeline, Event &event, ClientC
 
 	// build Spark Connect Plan
 	auto plan = spark_client->PlanWriteOperationV2(
-	    schema->GetSchemaName(), gstate.table.name.GetIdentifierName(),
+	    schema->name.GetIdentifierName(), gstate.table.name.GetIdentifierName(),
 	    ::spark::connect::WriteOperationV2::Mode::WriteOperationV2_Mode_MODE_APPEND, data, data_size);
 
 	auto status = spark_client->GetStatus(plan);
