@@ -26,6 +26,8 @@
 #include <arrow/io/api.h>
 #include <arrow/io/type_fwd.h>
 #include <arrow/ipc/api.h>
+#include <arrow/ipc/writer.h>
+#include <arrow/table.h>
 #include <arrow/type_fwd.h>
 #include <string>
 
@@ -127,17 +129,14 @@ SinkResultType SparkInsert::Sink(ExecutionContext &context, DataChunk &chunk, Op
 SinkCombineResultType SparkInsert::Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const {
 	auto &gstate = input.global_state.Cast<SparkInsertGlobalState>();
 	auto &lstate = input.local_state.Cast<SparkInsertLocalState>();
+	std::lock_guard<std::mutex> guard(gstate.lock);
 
 	// return underlying arrow array
 	ArrowArray arr = lstate.appender->Finalize();
 
 	// convert into RecordBatch
 	auto record_batch = arrow::ImportRecordBatch(&arr, gstate.insert_schema).ValueOrDie();
-
-	// write to global state buffer stream
-	auto writer = arrow::ipc::MakeStreamWriter(gstate.buffer_stream, gstate.insert_schema).ValueOrDie();
-	auto write_status = writer->WriteRecordBatch(*record_batch);
-	auto close_status = writer->Close();
+	gstate.batches.push_back(record_batch);
 	return SinkCombineResultType::FINISHED;
 }
 
@@ -147,7 +146,23 @@ SinkFinalizeType SparkInsert::Finalize(Pipeline &pipeline, Event &event, ClientC
 	auto spark_client = schema->catalog.Cast<SparkCatalog>().spark_client;
 
 	// close the stream and return buffer
-	auto buffer = gstate.buffer_stream->Finish().ValueOrDie();
+	auto table = arrow::Table::FromRecordBatches(gstate.insert_schema, gstate.batches).ValueOrDie();
+	auto merged = table->CombineChunksToBatch().ValueOrDie();
+	auto buffer_stream = arrow::io::BufferOutputStream::Create(4096, arrow::default_memory_pool()).ValueOrDie();
+	auto writer = arrow::ipc::MakeStreamWriter(buffer_stream, gstate.insert_schema).ValueOrDie();
+	auto write_status = writer->WriteRecordBatch(*merged);
+	if (!write_status.ok()) {
+		throw IOException(write_status.ToString());
+	}
+	auto close_status = writer->Close();
+	if (!close_status.ok()) {
+		throw IOException(close_status.ToString());
+	}
+	auto buffer_result = buffer_stream->Finish();
+	if (!buffer_result.ok()) {
+		throw IOException(buffer_result.status().ToString());
+	}
+	const auto &buffer = buffer_result.ValueUnsafe();
 	auto data = reinterpret_cast<const char *>(buffer->data());
 	auto data_size = buffer->size();
 

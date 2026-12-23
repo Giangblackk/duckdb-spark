@@ -45,13 +45,11 @@ class SparkInsertGlobalState : public GlobalSinkState {
 public:
 	explicit SparkInsertGlobalState(ClientContext &context, SparkTableEntry &table,
 	                                const vector<LogicalType> &return_types)
-	    : table(table), changed_count(0) {
-		buffer_stream = arrow::io::BufferOutputStream::Create(4096, arrow::default_memory_pool()).ValueOrDie();
-	};
+	    : table(table), changed_count(0) {};
 	SparkTableEntry &table;
 	idx_t changed_count;
 	std::shared_ptr<arrow::Schema> insert_schema;
-	std::shared_ptr<arrow::io::BufferOutputStream> buffer_stream;
+	vector<std::shared_ptr<arrow::RecordBatch>> batches;
 };
 
 class SparkInsertLocalState : public LocalSinkState {
