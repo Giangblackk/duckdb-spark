@@ -4,7 +4,6 @@
 #include "duckdb/common/enum_util.hpp"
 #include "duckdb/common/enums/on_create_conflict.hpp"
 #include "duckdb/common/exception/binder_exception.hpp"
-#include "duckdb/common/helper.hpp"
 #include "duckdb/main/attached_database.hpp"
 #include "duckdb/parser/parsed_data/create_schema_info.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
@@ -83,12 +82,6 @@ optional_ptr<SchemaCatalogEntry> SparkCatalog::LookupSchema(CatalogTransaction t
                                                             const EntryLookupInfo &schema_lookup,
                                                             OnEntryNotFound if_not_found) {
 	auto &schema_name = schema_lookup.GetEntryName();
-	if (schema_name == DEFAULT_SCHEMA) {
-		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
-			return nullptr;
-		}
-		throw CatalogException(schema_lookup.GetErrorContext(), "Schema with name \"%s\" not found", schema_name);
-	}
 	auto entry = schemas.GetEntry(transaction.GetContext(), schema_lookup);
 	if (!entry && if_not_found != OnEntryNotFound::RETURN_NULL) {
 		throw CatalogException(schema_lookup.GetErrorContext(), "Schema with name \"%s\" not found", schema_name);
