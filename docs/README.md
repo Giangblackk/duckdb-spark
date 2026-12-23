@@ -26,7 +26,7 @@ export VCPKG_TOOLCHAIN_PATH=`pwd`/vcpkg/scripts/buildsystems/vcpkg.cmake
 ### Build steps
 Now to build the extension, run:
 ```sh
-make
+OVERRIDE_GIT_DESCRIBE=v2.0.1 make
 ```
 The main binaries that will be built are:
 ```sh
