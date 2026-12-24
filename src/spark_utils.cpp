@@ -527,9 +527,6 @@ std::string DropTableInfoToSQL(const DropInfo &info) {
 	ss << info.GetQualifiedName().Schema().GetIdentifierName() + "." +
 	          info.GetQualifiedName().Name().GetIdentifierName();
 
-	if (info.cascade) {
-		ss << " CASCADE";
-	}
 	return ss.str();
 }
 
