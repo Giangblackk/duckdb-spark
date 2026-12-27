@@ -7,6 +7,6 @@ target "sail" {
   dockerfile = "Dockerfile"
   tags = [ "sail:latest" ]
   args = {
-    PYSAIL_VERSION = "0.7.2"
+    PYSAIL_VERSION = "0.8.0"
   }
 }

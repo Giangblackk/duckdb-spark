@@ -1,0 +1,28 @@
+services:
+  spark:
+    image: spark:3.5.2-python3
+    user: root
+    environment:
+      SPARK_NO_DAEMONIZE: "true"
+    ports:
+      - 15002:15002
+      - 4040:4040
+    command:
+      [
+        "bash",
+        "/opt/spark/sbin/start-connect-server.sh",
+        "--packages",
+        "org.apache.spark:spark-connect_2.12:3.5.2,org.apache.iceberg:iceberg-spark-runtime-3.5_2.12:1.8.1",
+        "--conf",
+        "spark.sql.extensions=org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions",
+        "--conf",
+        "spark.sql.catalog.local=org.apache.iceberg.spark.SparkCatalog",
+        "--conf",
+        "spark.sql.catalog.local.type=hadoop",
+        "--conf",
+        "spark.sql.catalog.local.warehouse=/tmp/warehouse",
+        "--conf",
+        "spark.sql.defaultCatalog=local",
+        "--conf",
+        "spark.jars.ivy=/tmp/.ivy",
+      ]

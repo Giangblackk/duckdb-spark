@@ -1,0 +1,21 @@
+services:
+  spark:
+    image: spark:3.5.2-python3
+    user: root
+    ports:
+      - 15002:15002
+      - 4040:4040
+    command:
+      - /opt/spark/bin/spark-submit
+      - --class
+      - org.apache.spark.sql.connect.service.SparkConnectServer
+      - --packages
+      - org.apache.spark:spark-connect_2.12:3.5.3
+      - --conf
+      - spark.jars.ivy=/tmp/ivy
+      - --conf
+      - spark.sql.catalogImplementation=hive
+      - --conf
+      - spark.sql.warehouse.dir=/data/warehouse
+      - --conf
+      - spark.hadoop.javax.jdo.option.ConnectionURL=jdbc:derby:;databaseName=/data/metastore_db;create=true
