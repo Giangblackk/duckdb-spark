@@ -110,7 +110,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	r.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -135,7 +134,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	r.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -161,7 +159,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	r.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -186,7 +183,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	r.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -200,7 +196,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	rel.mutable_read()->mutable_named_table()->set_unparsed_identifier(table_name);
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 	return rel;
 }
 
@@ -229,7 +224,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -243,7 +237,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -260,7 +253,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -273,7 +265,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -286,7 +277,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -303,7 +293,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	}
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 
 	return rel;
 }
@@ -318,7 +307,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	rel.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -352,7 +340,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	// setup RelationCommon
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	rel.mutable_common()->CopyFrom(rc);
 
 	// setup Plan
@@ -373,7 +360,6 @@ grpc::Status SparkGRPCClient::SetConfigs(const std::map<std::string, std::string
 	::spark::connect::Relation rel;
 	::spark::connect::RelationCommon rc;
 	rc.set_plan_id(next_plan_id++);
-	rc.set_source_info("");
 	rel.mutable_common()->CopyFrom(rc);
 	::spark::connect::LocalRelation lr;
 	lr.set_data(data, data_size);
@@ -640,7 +626,6 @@ SparkGRPCClient::GetSQLCommandResultRelation(::spark::connect::Plan &plan) {
 	rel.mutable_show_string()->set_vertical(false);
 	auto rc = rel.mutable_common();
 	rc->set_plan_id(next_plan_id++);
-	rc->set_source_info("");
 	return rel;
 }
 
