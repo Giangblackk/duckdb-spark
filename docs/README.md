@@ -78,8 +78,7 @@ DuckDB. To specify a specific version, you can pass the version instead.
 
 After running these steps, you can install and load your extension using the regular INSTALL/LOAD commands in DuckDB:
 ```sql
-INSTALL spark;
-LOAD spark;
+FORCE INSTALL AND LOAD spark FROM './build/release/repository';
 ```
 ## Setup VSCode Development Environment
 1. Install VSCode extensions:
