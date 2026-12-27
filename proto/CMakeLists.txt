@@ -7,7 +7,11 @@ set(PROTO_FILES
     spark/connect/catalog.proto
     spark/connect/commands.proto
     spark/connect/common.proto
+    spark/connect/example_plugins.proto
     spark/connect/expressions.proto
+    spark/connect/ml_common.proto
+    spark/connect/ml.proto
+    spark/connect/pipelines.proto
     spark/connect/relations.proto
     spark/connect/types.proto
 )
