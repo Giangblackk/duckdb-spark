@@ -31,7 +31,7 @@
 #include "duckdb/planner/logical_operator.hpp"
 #include "duckdb/planner/parsed_data/bound_create_table_info.hpp"
 #include "duckdb/storage/data_table.hpp"
-#include "spark_table_entry.hpp"
+#include "spark_client.hpp"
 
 #include <arrow/io/memory.h>
 #include <arrow/record_batch.h>
@@ -43,10 +43,11 @@ namespace spark {
 
 class SparkInsertGlobalState : public GlobalSinkState {
 public:
-	explicit SparkInsertGlobalState(ClientContext &context, SparkTableEntry &table,
+	explicit SparkInsertGlobalState(ClientContext &context, string &table_name, SparkWriteMode write_mode,
 	                                const vector<LogicalType> &return_types)
-	    : table(table), changed_count(0) {};
-	SparkTableEntry &table;
+	    : table_name(table_name), write_mode(write_mode), changed_count(0) {};
+	string table_name;
+	SparkWriteMode write_mode;
 	idx_t changed_count;
 	std::shared_ptr<arrow::Schema> insert_schema;
 	vector<std::shared_ptr<arrow::RecordBatch>> batches;

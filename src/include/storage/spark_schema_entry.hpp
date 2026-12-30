@@ -1,7 +1,10 @@
 #pragma once
 
+#include "duckdb/catalog/catalog_entry.hpp"
 #include "duckdb/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "duckdb/common/enums/catalog_type.hpp"
+#include "duckdb/common/optional_ptr.hpp"
+#include "duckdb/main/client_context.hpp"
 #include "spark_catalog_set.hpp"
 #include "spark_table_set.hpp"
 namespace duckdb {
@@ -30,6 +33,11 @@ public:
 
 	optional_ptr<CatalogEntry> LookupEntry(CatalogTransaction transaction, const EntryLookupInfo &lookup_info) override;
 	void Alter(CatalogTransaction transaction, AlterInfo &info) override;
+	// optional_ptr<CatalogEntry> AddEntry(CatalogTransaction transaction, unique_ptr<StandardEntry> entry,
+	//                                     OnCreateConflict on_conflict);
+	// optional_ptr<CatalogEntry> AddEntryInternal(CatalogTransaction transaction, unique_ptr<StandardEntry> entry,
+	//                                             OnCreateConflict on_conflict, LogicalDependencyList dependencies);
+	optional_ptr<CatalogEntry> RegisterTable(ClientContext &context, const string &table_name);
 
 private:
 	SparkCatalogSet &GetCatalogSet(CatalogType type);

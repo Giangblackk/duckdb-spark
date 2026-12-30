@@ -29,7 +29,7 @@ TableFunction SparkTableEntry::GetScanFunction(ClientContext &context, unique_pt
 	auto &spark_catalog = catalog.Cast<SparkCatalog>();
 	auto spark_client = spark_catalog.spark_client;
 	auto params = ScanTableParams();
-	params.table_name = schema.name + "." + lookup.GetEntryName();
+	params.table_name = schema.name.GetIdentifierName() + "." + lookup.GetEntryName();
 	unique_ptr<SparkScanTableBindData> result = make_uniq<SparkScanTableBindData>(spark_client, params);
 
 	auto read_table_plan = result->spark_client->PlanReadTable(params.table_name);

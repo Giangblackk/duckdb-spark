@@ -26,6 +26,7 @@ public:
 	optional_ptr<CatalogEntry> CreateTable(ClientContext &context, BoundCreateTableInfo &info);
 	optional_ptr<CatalogEntry> RefreshTable(ClientContext &context, const string &table_name);
 	void AlterTable(ClientContext &context, AlterTableInfo &info);
+	optional_ptr<CatalogEntry> RegisterTable(ClientContext &context, const string &table_name);
 
 protected:
 	void LoadEntries(DatabaseInstance &db) override;

@@ -1,7 +1,10 @@
 #pragma once
 
+#include "duckdb/catalog/catalog_entry.hpp"
 #include "duckdb/common/case_insensitive_map.hpp"
 #include "duckdb/common/mutex.hpp"
+#include "duckdb/common/optional_ptr.hpp"
+#include "duckdb/common/unique_ptr.hpp"
 #include "duckdb/main/database.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "duckdb/transaction/transaction.hpp"
@@ -23,7 +26,7 @@ public:
 	void Scan(ClientContext &context, const std::function<void(CatalogEntry &)> &callback);
 	virtual optional_ptr<CatalogEntry> CreateEntry(unique_ptr<CatalogEntry> entry);
 	void ClearEntries();
-	void ReplaceEntry(const std::string &name, unique_ptr<CatalogEntry> entry);
+	virtual optional_ptr<CatalogEntry> ReplaceEntry(const std::string &name, unique_ptr<CatalogEntry> entry);
 
 protected:
 	virtual void LoadEntries(DatabaseInstance &db) = 0;
@@ -42,6 +45,7 @@ public:
 	~SparkInSchemaSet() override = default;
 
 	optional_ptr<CatalogEntry> CreateEntry(unique_ptr<CatalogEntry> entry) override;
+	optional_ptr<CatalogEntry> ReplaceEntry(const std::string &name, unique_ptr<CatalogEntry> entry) override;
 
 protected:
 	SparkSchemaEntry &schema;

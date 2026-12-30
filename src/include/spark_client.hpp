@@ -33,6 +33,8 @@ namespace spark {
 
 #define DEFAULT_TIMEOUT_SEC 5
 
+using SparkWriteMode = ::spark::connect::WriteOperationV2::Mode;
+
 // Stateful stream holder that maintains the gRPC stream across iterations
 struct SparkStreamState {
 	// keep the gRPC context and client reader alive until the end of the iterator batch reader

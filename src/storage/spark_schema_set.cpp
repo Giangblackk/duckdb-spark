@@ -4,6 +4,7 @@
 #include "duckdb/common/exception/catalog_exception.hpp"
 #include "duckdb/common/helper.hpp"
 #include "duckdb/common/identifier.hpp"
+#include "duckdb/common/mutex.hpp"
 #include "duckdb/common/string.hpp"
 #include "duckdb/common/types.hpp"
 #include "duckdb/common/types/value.hpp"
@@ -84,10 +85,10 @@ void SparkSchemaSet::LoadEntries(DatabaseInstance &db) {
 }
 
 optional_ptr<CatalogEntry> SparkCatalogSet::CreateEntry(unique_ptr<CatalogEntry> entry) {
-	auto result = entry.get();
-	if (result->name.empty()) {
-		throw CatalogException("SparkCatalogSet::CreateEntry called with empty name");
+	if (!entry || entry->name.empty()) {
+		throw InternalException("Cannot create entry with empty name");
 	}
+	auto result = entry.get();
 	entries.insert(make_pair(result->name, std::move(entry)));
 	return result;
 }
@@ -96,6 +97,20 @@ void SparkCatalogSet::ClearEntries() {
 	lock_guard<mutex> lock(entry_lock);
 	entries.clear();
 	is_loaded = false;
+}
+
+optional_ptr<CatalogEntry> SparkCatalogSet::ReplaceEntry(const std::string &name, unique_ptr<CatalogEntry> entry) {
+	if (!entry || entry->name.empty()) {
+		throw InternalException("Cannot replace entry with empty name");
+	}
+	auto result = entry.get();
+	auto existing = entries.find(name);
+	if (existing != entries.end()) {
+		existing->second = std::move(entry);
+	} else {
+		entries.emplace(name, std::move(entry));
+	}
+	return result;
 }
 
 } // namespace spark

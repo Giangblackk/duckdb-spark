@@ -1,12 +1,16 @@
 #include "spark_schema_entry.hpp"
 
 #include "duckdb/catalog/catalog.hpp"
+#include "duckdb/catalog/catalog_entry.hpp"
 #include "duckdb/catalog/catalog_transaction.hpp"
 #include "duckdb/common/enums/on_create_conflict.hpp"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/exception/catalog_exception.hpp"
+#include "duckdb/common/optional_ptr.hpp"
+#include "duckdb/main/client_context.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "duckdb/planner/parsed_data/bound_create_table_info.hpp"
+#include "duckdb/transaction/meta_transaction.hpp"
 #include "spark_table_set.hpp"
 
 namespace duckdb {
@@ -118,6 +122,10 @@ optional_ptr<CatalogEntry> SparkSchemaEntry::LookupEntry(CatalogTransaction tran
 	return GetCatalogSet(lookup_info.GetCatalogType()).GetEntry(transaction.GetContext(), lookup_info);
 };
 void SparkSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) {};
+
+optional_ptr<CatalogEntry> SparkSchemaEntry::RegisterTable(ClientContext &context, const string &table_name) {
+	return tables.RegisterTable(context, table_name);
+}
 
 SparkCatalogSet &SparkSchemaEntry::GetCatalogSet(CatalogType type) {
 	switch (type) {

@@ -1,15 +1,19 @@
 #include "spark_catalog_set.hpp"
 
 #include "duckdb/catalog/catalog.hpp"
+#include "duckdb/catalog/catalog_entry.hpp"
 #include "duckdb/common/enums/catalog_type.hpp"
 #include "duckdb/common/exception/catalog_exception.hpp"
+#include "duckdb/common/optional_ptr.hpp"
 #include "duckdb/common/string.hpp"
+#include "duckdb/common/unique_ptr.hpp"
 #include "duckdb/main/client_context.hpp"
 #include "duckdb/parser/parsed_data/drop_info.hpp"
 #include "spark_catalog.hpp"
 #include "spark_schema_entry.hpp"
 
 #include <mutex>
+#include <utility>
 namespace duckdb {
 namespace spark {
 
@@ -87,6 +91,13 @@ optional_ptr<CatalogEntry> SparkInSchemaSet::CreateEntry(unique_ptr<CatalogEntry
 		entry->internal = schema.internal;
 	}
 	return SparkCatalogSet::CreateEntry(std::move(entry));
+}
+
+optional_ptr<CatalogEntry> SparkInSchemaSet::ReplaceEntry(const string &name, unique_ptr<CatalogEntry> entry) {
+	if (!entry->internal) {
+		entry->internal = schema.internal;
+	}
+	return SparkCatalogSet::ReplaceEntry(name, std::move(entry));
 }
 
 } // namespace spark

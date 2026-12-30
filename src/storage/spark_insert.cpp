@@ -5,9 +5,11 @@
 #include "duckdb/common/arrow/arrow_converter.hpp"
 #include "duckdb/common/assert.hpp"
 #include "duckdb/common/constants.hpp"
+#include "duckdb/common/enums/on_create_conflict.hpp"
 #include "duckdb/common/enums/operator_result_type.hpp"
 #include "duckdb/common/exception.hpp"
 #include "duckdb/common/helper.hpp"
+#include "duckdb/common/identifier.hpp"
 #include "duckdb/common/optional_ptr.hpp"
 #include "duckdb/common/pair.hpp"
 #include "duckdb/common/typedefs.hpp"
@@ -15,10 +17,13 @@
 #include "duckdb/common/vector.hpp"
 #include "duckdb/execution/operator/persistent/physical_insert.hpp"
 #include "duckdb/execution/physical_operator.hpp"
+#include "duckdb/parser/parsed_data/create_table_info.hpp"
 #include "duckdb/planner/operator/logical_create_table.hpp"
 #include "duckdb/planner/operator/logical_insert.hpp"
 #include "duckdb/storage/table/append_state.hpp"
 #include "spark_catalog.hpp"
+#include "spark_client.hpp"
+#include "spark_schema_entry.hpp"
 #include "spark_table_entry.hpp"
 
 #include <arrow/buffer.h>
@@ -68,31 +73,65 @@ static pair<vector<string>, vector<LogicalType>> GetInsertColumns(const SparkIns
 	return make_pair(column_names, column_types);
 }
 
+SparkWriteMode GetWriteMode(optional_ptr<CreateTableInfo> create_info) {
+	//! When create_info is null, default is APPEND
+	if (!create_info) {
+		return SparkWriteMode::WriteOperationV2_Mode_MODE_APPEND;
+	}
+	switch (create_info->on_conflict) {
+	//! ALTER ON CONFLICT === REPLACE
+	//! ERROR or IGNORE ON CONFLICT === CREATE TABLE
+	case OnCreateConflict::ERROR_ON_CONFLICT:
+	case OnCreateConflict::IGNORE_ON_CONFLICT:
+		return SparkWriteMode::WriteOperationV2_Mode_MODE_CREATE;
+		break;
+	//! REPLACE ON CONFLICT === CREATE OR REPLACE
+	case OnCreateConflict::REPLACE_ON_CONFLICT:
+		return SparkWriteMode::WriteOperationV2_Mode_MODE_CREATE_OR_REPLACE;
+		break;
+	case OnCreateConflict::ALTER_ON_CONFLICT:
+		throw NotImplementedException("ALTER_ON_CONFLICT not implemented for Create Spark tables");
+		break;
+	}
+}
+
 unique_ptr<GlobalSinkState> SparkInsert::GetGlobalSinkState(ClientContext &context) const {
-	optional_ptr<SparkTableEntry> table;
+	vector<string> send_names;
+	vector<LogicalType> send_types;
+	string table_name;
+	SparkWriteMode write_mode;
 	if (info) {                  // CTAS
 		D_ASSERT(!insert_table); // then insert_table should be null
 		// get mutable schema entry
-		const auto &schema_ref = schema.get_mutable();
-		// create table from CTAS info
-		table = &schema_ref->CreateTable(schema_ref->GetCatalogTransaction(context), *info)->Cast<SparkTableEntry>();
+		auto &base = info->Base();
+		write_mode = GetWriteMode(base);
+		table_name = base.GetTableName().GetIdentifierName();
+		auto &columns = base.columns;
+		for (auto &col : columns.Logical()) {
+			send_types.push_back(col.GetType());
+			send_names.push_back(col.GetName().GetIdentifierName());
+		}
 	} else {                    // INSERT INTO
 		D_ASSERT(insert_table); // then insert_table should not be null
+		write_mode = SparkWriteMode::WriteOperationV2_Mode_MODE_APPEND;
 		// get mutable table entry
-		table = &insert_table.get_mutable()->Cast<SparkTableEntry>();
+		auto table = &insert_table.get_mutable()->Cast<SparkTableEntry>();
+		table_name = table->name.GetIdentifierName();
+		// FIXME: so if the user doesn't specify the column list
+		// it means that the send_names/send_types is empty.
+		auto &columns = table->GetColumns();
+		for (auto &col : columns.Logical()) {
+			send_types.push_back(col.GetType());
+			send_names.push_back(col.GetName().GetIdentifierName());
+		}
 	}
-	// ensure table is not null
-	D_ASSERT(table != nullptr);
 
-	// intialize global state
-	auto insert_global_state = make_uniq<SparkInsertGlobalState>(context, *table, GetTypes());
-
-	// FIXME: so if the user doesn't specify the column list
-	// it means that the send_names/send_types is empty.
-	auto [send_names, send_types] = GetInsertColumns(*this, *table);
 	D_ASSERT(send_names.size() == send_types.size());
 	D_ASSERT(send_names.size() > 0);
 	D_ASSERT(send_types.size() > 0);
+
+	// intialize global state
+	auto insert_global_state = make_uniq<SparkInsertGlobalState>(context, table_name, write_mode, GetTypes());
 
 	// build ArrowSchema in C Interface
 	ArrowSchema send_schema;
@@ -167,21 +206,25 @@ SinkFinalizeType SparkInsert::Finalize(Pipeline &pipeline, Event &event, ClientC
 	auto data_size = buffer->size();
 
 	// build Spark Connect Plan
-	auto plan = spark_client->PlanWriteOperationV2(
-	    schema->name.GetIdentifierName(), gstate.table.name.GetIdentifierName(),
-	    ::spark::connect::WriteOperationV2::Mode::WriteOperationV2_Mode_MODE_APPEND, data, data_size);
+	auto plan = spark_client->PlanWriteOperationV2(schema->name.GetIdentifierName(), gstate.table_name,
+	                                               gstate.write_mode, data, data_size);
 
 	auto status = spark_client->GetStatus(plan);
 	if (!status.ok()) {
 		throw ExecutorException("Fail to insert into table `%s` in schema `%s` of catalog `%s`. Error: `%s`.",
-		                        gstate.table.name, schema->name, schema->catalog.GetName(), status.error_message());
+		                        gstate.table_name, schema->name.GetIdentifierName(),
+		                        schema->catalog.GetName().GetIdentifierName(), status.error_message());
+	}
+
+	if (info) { // CTAS - register table after execution
+		schema.get_mutable()->Cast<SparkSchemaEntry>().RegisterTable(context, gstate.table_name);
 	}
 
 	return SinkFinalizeType::READY;
 }
 
 string SparkInsert::GetName() const {
-	return info ? "SPARK_INSERT" : "SPARK_CREATE_TABLE_AS";
+	return info ? "SPARK_CREATE_TABLE_AS" : "SPARK_INSERT";
 }
 
 InsertionOrderPreservingMap<string> SparkInsert::ParamsToString() const {
